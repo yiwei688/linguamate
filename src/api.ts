@@ -74,6 +74,22 @@ export type PeerSummary = {
   comments: { from_account: string; comment: string; created_at: number }[]
 }
 
+export type FeedPost = {
+  id: number
+  account: string
+  authorLevel: string
+  authorTags: string[]
+  kind: string
+  topic: string
+  text: string
+  audio: string
+  duration: number
+  at: number
+  likes: number
+  liked: boolean
+  mine: boolean
+}
+
 export type RoomPublic = {
   id: string
   partner: string
@@ -265,6 +281,27 @@ export const api = {
     }>(`/messages?account=${encodeURIComponent(account)}&with=${encodeURIComponent(withWho)}`),
 
   sendMessage: (input: { from: string; to: string; text: string }) => request<{ ok: true }>('/messages', input),
+
+  feed: (account: string, opts: { topic?: string; friends?: boolean; offset?: number } = {}) =>
+    request<{ ok: true; posts: FeedPost[]; topics: { topic: string; c: number }[]; offset: number }>(
+      `/feed?account=${encodeURIComponent(account)}&topic=${encodeURIComponent(opts.topic ?? '')}&friends=${
+        opts.friends ? '1' : '0'
+      }&offset=${opts.offset ?? 0}`,
+    ),
+
+  createPost: (input: {
+    account: string
+    kind: 'voice' | 'quote'
+    topic: string
+    text?: string
+    audio?: string
+    duration?: number
+  }) => request<{ ok: true; postId: number }>('/posts', input),
+
+  likePost: (postId: number, account: string) =>
+    request<{ ok: true; liked: boolean; likes: number }>('/posts/like', { postId, account }),
+
+  deletePost: (postId: number, account: string) => request<{ ok: true }>('/posts/delete', { postId, account }),
 
   signalSend: (input: { roomId: string; from: string; kind: string; data: unknown }) =>
     request<{ ok: true; seq: number }>('/signal', input),

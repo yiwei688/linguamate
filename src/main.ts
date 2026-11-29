@@ -5,6 +5,7 @@ import { profileView, mountProfile } from './profile'
 import { levelView, mountLevel } from './level'
 import { aiView, mountAi } from './ai'
 import { friendsView, mountFriends } from './friends'
+import { feedView, mountFeed } from './feed'
 import { joinView, mountJoin, roomView, mountRoom, waitView, mountWait } from './room'
 import { runCleanups } from './lifecycle'
 
@@ -182,11 +183,17 @@ function route(): void {
     page === 'level' ||
     page === 'ai' ||
     page === 'friends' ||
+    page === 'feed' ||
     page === 'wait' ||
     page === 'join' ||
     page === 'room'
   if (needsLogin && !currentUser()) {
     location.hash = '#/login'
+    return
+  }
+
+  if (page === 'feed') {
+    render(feedView(), mountFeed)
     return
   }
 

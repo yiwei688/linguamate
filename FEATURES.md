@@ -148,7 +148,19 @@ Level and tags; total practice minutes; session count; date of the most recent s
 | Messages | Offline text messages; unread counts are shown, the list refreshes every five seconds and a toast announces new arrivals |
 | Where ratings appear | Peer ratings live on the friends page and a friend's profile; the personal page shows only the AI review |
 
-### 3.11 Growth profile and achievements
+### 3.11 Social feed
+
+| Item | Behaviour |
+| --- | --- |
+| Posts | Two kinds: a voice clip (recorded in the browser, 60 seconds maximum) or a text line ("quote") of up to 200 characters |
+| Composer | Hold to record, release to stop, preview before publishing, optional one-line caption |
+| Topics | Every post carries a topic; the feed can be filtered by topic chips built from topics already in use |
+| Scope | Every signed-in learner can read and like posts; a *friends only* switch narrows the feed to friends and the reader |
+| Likes | One like per learner per post, toggled by clicking again |
+| Deletion | Authors can delete their own posts; the server rejects deletion by anyone else |
+| Storage | Voice clips are stored as data URLs in SQLite; the server rejects clips longer than 60 seconds and oversized payloads |
+
+### 3.12 Growth profile and achievements
 
 | Item | Behaviour |
 | --- | --- |

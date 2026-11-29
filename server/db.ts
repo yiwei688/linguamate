@@ -90,6 +90,26 @@ db.exec(`
     created_at   INTEGER NOT NULL,
     read_at      INTEGER
   );
+
+  CREATE TABLE IF NOT EXISTS posts (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    account    TEXT    NOT NULL,
+    kind       TEXT    NOT NULL,
+    topic      TEXT    NOT NULL DEFAULT '',
+    text       TEXT    NOT NULL DEFAULT '',
+    audio      TEXT    NOT NULL DEFAULT '',
+    duration   INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS post_likes (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    post_id    INTEGER NOT NULL,
+    account    TEXT    NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_post_like ON post_likes(post_id, account);
 `)
 
 // 轻量迁移：老库补两列（模式 / 对方标签），并把已有记录回填

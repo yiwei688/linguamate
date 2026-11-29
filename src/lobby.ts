@@ -85,6 +85,8 @@ export function lobbyView(): string {
               <button type="button" data-room="join">加入房间</button>
             </div>
           </div>
+          <a class="pill-link" href="#/feed">广场</a>
+          <a class="pill-link" href="#/friends">好友</a>
           <a class="pill-link" href="#/me">我的</a>
           <button class="link-quit" id="lobby-logout">退出</button>
         </div>

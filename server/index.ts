@@ -1221,6 +1221,147 @@ const server = createServer(async (req, res) => {
       return send(res, 201, { ok: true })
     }
 
+    /* ---------------- 社交广场 ---------------- */
+
+    if (req.method === 'GET' && path === '/api/feed') {
+      const account = url.searchParams.get('account') ?? ''
+      const topic = url.searchParams.get('topic') ?? ''
+      const friendsOnly = url.searchParams.get('friends') === '1'
+      const offset = Math.max(0, Number(url.searchParams.get('offset') ?? 0) || 0)
+
+      let friendSet: Set<string> | null = null
+      if (friendsOnly && account) {
+        const rows = db
+          .prepare(
+            `SELECT CASE WHEN requester = ? THEN addressee ELSE requester END AS friend
+             FROM friendships WHERE status = 'accepted' AND (requester = ? OR addressee = ?)`,
+          )
+          .all(account, account, account) as { friend: string }[]
+        friendSet = new Set(rows.map((r) => r.friend))
+        friendSet.add(account)
+      }
+
+      const where: string[] = []
+      const params: (string | number)[] = []
+      if (topic) {
+        where.push('topic = ?')
+        params.push(topic)
+      }
+      if (friendSet) {
+        const names = [...friendSet]
+        where.push(`account IN (${names.map(() => '?').join(', ')})`)
+        params.push(...names)
+      }
+      params.push(10, offset)
+
+      const rows = db
+        .prepare(
+          `SELECT id, account, kind, topic, text, audio, duration, created_at FROM posts
+           ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+           ORDER BY created_at DESC LIMIT ? OFFSET ?`,
+        )
+        .all(...params) as {
+        id: number
+        account: string
+        kind: string
+        topic: string
+        text: string
+        audio: string
+        duration: number
+        created_at: number
+      }[]
+
+      const posts = rows.map((p) => {
+        const author = userCard(p.account)
+        const likes = db.prepare('SELECT COUNT(*) AS c FROM post_likes WHERE post_id = ?').get(p.id) as { c: number }
+        const liked = Boolean(
+          db.prepare('SELECT 1 FROM post_likes WHERE post_id = ? AND account = ?').get(p.id, account),
+        )
+        return {
+          id: p.id,
+          account: p.account,
+          authorLevel: author?.level ?? 'B1',
+          authorTags: author?.tags ?? [],
+          kind: p.kind,
+          topic: p.topic,
+          text: p.text,
+          audio: p.audio,
+          duration: p.duration,
+          at: p.created_at,
+          likes: likes.c,
+          liked,
+          mine: p.account === account,
+        }
+      })
+
+      const topics = db
+        .prepare('SELECT topic, COUNT(*) AS c FROM posts WHERE topic <> ? GROUP BY topic ORDER BY c DESC LIMIT 12')
+        .all('') as { topic: string; c: number }[]
+
+      return send(res, 200, { ok: true, posts, topics, offset })
+    }
+
+    if (req.method === 'POST' && path === '/api/posts') {
+      const body = await readJson(req)
+      const account = str(body.account)
+      const kind = body.kind === 'voice' ? 'voice' : 'quote'
+      const topic = str(body.topic).slice(0, 20)
+      const text = str(body.text).slice(0, 200)
+      const audio = str(body.audio)
+      const duration = Math.max(0, Math.round(Number(body.duration) || 0))
+
+      if (!account || !userCard(account)) return send(res, 400, { error: '缺少账号' })
+      if (kind === 'quote' && !text) return send(res, 400, { error: '写一句再发' })
+      if (kind === 'voice' && !audio) return send(res, 400, { error: '没有录到声音' })
+      if (kind === 'voice' && duration > 60) return send(res, 400, { error: '语音最长 60 秒' })
+      if (audio.length > 3_000_000) return send(res, 413, { error: '录音太大了' })
+
+      const info = db
+        .prepare(
+          'INSERT INTO posts (account, kind, topic, text, audio, duration, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        )
+        .run(account, kind, topic, text, kind === 'voice' ? audio : '', duration, Date.now())
+
+      return send(res, 201, { ok: true, postId: Number(info.lastInsertRowid) })
+    }
+
+    if (req.method === 'POST' && path === '/api/posts/like') {
+      const body = await readJson(req)
+      const postId = Number(body.postId)
+      const account = str(body.account)
+      if (!postId || !account) return send(res, 400, { error: '缺少参数' })
+
+      const existing = db
+        .prepare('SELECT id FROM post_likes WHERE post_id = ? AND account = ?')
+        .get(postId, account) as { id: number } | undefined
+      if (existing) {
+        db.prepare('DELETE FROM post_likes WHERE id = ?').run(existing.id)
+      } else {
+        db.prepare('INSERT INTO post_likes (post_id, account, created_at) VALUES (?, ?, ?)').run(
+          postId,
+          account,
+          Date.now(),
+        )
+      }
+      const count = db.prepare('SELECT COUNT(*) AS c FROM post_likes WHERE post_id = ?').get(postId) as { c: number }
+      return send(res, 200, { ok: true, liked: !existing, likes: count.c })
+    }
+
+    if (req.method === 'POST' && path === '/api/posts/delete') {
+      const body = await readJson(req)
+      const postId = Number(body.postId)
+      const account = str(body.account)
+      const post = db.prepare('SELECT account FROM posts WHERE id = ?').get(postId) as
+        | { account: string }
+        | undefined
+      if (!post) return send(res, 404, { error: '帖子不存在' })
+      if (post.account !== account) return send(res, 403, { error: '只能删自己的帖子' })
+
+      db.prepare('DELETE FROM posts WHERE id = ?').run(postId)
+      db.prepare('DELETE FROM post_likes WHERE post_id = ?').run(postId)
+      return send(res, 200, { ok: true })
+    }
+
     if (path === '/api/health') return send(res, 200, { ok: true })
 
     return send(res, 404, { error: '没有这个接口：' + path })
