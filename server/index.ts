@@ -1,6 +1,10 @@
 // 最小的 HTTP 服务：只用 node:http，不装 Express。
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { existsSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
+import { extname, join } from 'node:path'
 import { db, hashPassword, seedIfEmpty, verifyPassword } from './db.ts'
+import { signToken, verifyToken } from './auth.ts'
 import { aiEnabled, assessLevel, chat, greetingFor, personaFor, review, type ChatMessage } from './ai.ts'
 
 const PORT = 8787
@@ -161,7 +165,10 @@ function pruneRooms(): void {
   const limit = 2 * 60 * 60 * 1000
   const now = Date.now()
   for (const [id, room] of rooms) {
-    if (now - room.createdAt > limit) rooms.delete(id)
+    if (now - room.createdAt > limit) {
+      endRoomRow(id)
+      rooms.delete(id)
+    }
   }
 }
 
@@ -259,13 +266,133 @@ function onlineOthers(myAccount: string): { account: string; level: string }[] {
   return [...seen.values()]
 }
 
-const server = createServer(async (req, res) => {
-  const url = new URL(req.url ?? '/', `http://localhost:${PORT}`)
+/** 房间元数据落库：进程重启后房号还能认，信令本来就有重连机制 */
+function saveRoomRow(room: Room): void {
+  db.prepare(
+    `INSERT INTO rooms (id, host_account, guest_account, host_client, guest_client, mode, topic, created_at, ended_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)
+     ON CONFLICT(id) DO UPDATE SET
+       guest_account = excluded.guest_account,
+       host_client   = excluded.host_client,
+       guest_client  = excluded.guest_client`,
+  ).run(
+    room.id,
+    room.host.account,
+    room.guest?.account ?? null,
+    room.host.clientId,
+    room.guest?.clientId ?? '',
+    room.mode,
+    room.topic,
+    room.createdAt,
+  )
+}
+
+function endRoomRow(id: string): void {
+  db.prepare('UPDATE rooms SET ended_at = ? WHERE id = ? AND ended_at IS NULL').run(Date.now(), id)
+}
+
+function loadOpenRooms(): void {
+  const rows = db
+    .prepare(
+      `SELECT id, host_account, guest_account, host_client, guest_client, mode, topic, created_at FROM rooms
+       WHERE ended_at IS NULL AND created_at > ? ORDER BY created_at DESC LIMIT 50`,
+    )
+    .all(Date.now() - 2 * 60 * 60 * 1000) as {
+    id: string
+    host_account: string
+    guest_account: string | null
+    host_client: string
+    guest_client: string
+    mode: string
+    topic: string
+    created_at: number
+  }[]
+
+  for (const row of rows) {
+    if (rooms.has(row.id)) continue
+    rooms.set(row.id, {
+      id: row.id,
+      partner: '待加入',
+      mode: row.mode === 'stretch' ? 'stretch' : 'chill',
+      topic: row.topic,
+      tags: [],
+      host: { clientId: row.host_client, account: row.host_account },
+      guest: row.guest_account ? { clientId: row.guest_client, account: row.guest_account } : null,
+      createdAt: row.created_at,
+      startedAt: null,
+      seq: 0,
+      messages: [],
+      recorded: false,
+    })
+  }
+  if (rows.length) console.log(`恢复 ${rows.length} 个未结束的房间`)
+}
+
+/** 生产模式用：把 dist/ 里的文件按路径返回，找不到就回 index.html */
+const DIST_DIR = join(process.cwd(), 'dist')
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+}
+
+async function serveStatic(pathname: string, res: ServerResponse): Promise<boolean> {
+  if (!existsSync(DIST_DIR)) return false
+
+  const clean = decodeURIComponent(pathname).replace(/\.\./g, '')
+  const candidate = clean === '/' || !extname(clean) ? join(DIST_DIR, 'index.html') : join(DIST_DIR, clean)
+
+  try {
+    const file = await readFile(candidate)
+    res.writeHead(200, { 'content-type': MIME[extname(candidate)] ?? 'application/octet-stream', 'cache-control': 'no-cache' })
+    res.end(file)
+    return true
+  } catch {
+    try {
+      const index = await readFile(join(DIST_DIR, 'index.html'))
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+      res.end(index)
+      return true
+    } catch {
+      return false
+    }
+  }
+}
+
+const server = createServer(async (req, res) => {  const url = new URL(req.url ?? '/', `http://localhost:${PORT}`)
   const path = url.pathname
+
+  /* ---------------- 会话令牌 ---------------- */
+  const PUBLIC_PATHS = new Set(['/api/health', '/api/register', '/api/login'])
+  const authHeader = req.headers.authorization ?? ''
+  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : ''
+  const session = PUBLIC_PATHS.has(path) ? null : verifyToken(bearer)
+  const authAccount = session?.account ?? ''
+
+  if (!PUBLIC_PATHS.has(path) && path.startsWith('/api/') && !session) {
+    return send(res, 401, { error: '登录已过期，请重新登录' })
+  }
+
+  /** 写接口统一用令牌里的账号，避免前端传别人的账号 */
+  const json = async (): Promise<Record<string, unknown>> => {
+    const body = await readJson(req)
+    if (authAccount) {
+      body.account = authAccount
+      if ('from' in body) body.from = authAccount
+      if ('fromAccount' in body) body.fromAccount = authAccount
+    }
+    return body
+  }
 
   try {
     if (req.method === 'POST' && path === '/api/register') {
-      const body = await readJson(req)
+      const body = await json()
       const account = str(body.account)
       const password = str(body.password)
       const phone = str(body.phone)
@@ -284,11 +411,15 @@ const server = createServer(async (req, res) => {
         'INSERT INTO users (account, pass_hash, pass_salt, phone, email, level, tags, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
       ).run(account, hash, salt, phone, email, 'B1', '', Date.now())
 
-      return send(res, 201, { ok: true, user: { account, level: 'B1', tags: [], assessed: 0 } })
+      return send(res, 201, {
+        ok: true,
+        user: { account, level: 'B1', tags: [], assessed: 0 },
+        token: signToken(account),
+      })
     }
 
     if (req.method === 'POST' && path === '/api/level/assess') {
-      const body = await readJson(req)
+      const body = await json()
       const readingText = str(body.readingText)
       const rawAnswers = Array.isArray(body.answers) ? body.answers : []
       const answers = rawAnswers.filter((a): a is string => typeof a === 'string').slice(0, 4)
@@ -310,7 +441,7 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && path === '/api/level') {
-      const body = await readJson(req)
+      const body = await json()
       const account = str(body.account)
       if (!account) return send(res, 400, { error: '缺少 account' })
       if (!db.prepare('SELECT account FROM users WHERE account = ?').get(account)) {
@@ -402,7 +533,7 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && path === '/api/login') {
-      const body = await readJson(req)
+      const body = await json()
       const account = str(body.account)
       const password = str(body.password)
 
@@ -421,6 +552,7 @@ const server = createServer(async (req, res) => {
           tags: row.tags.split(',').filter(Boolean),
           assessed: row.assessed,
         },
+        token: signToken(row.account),
       })
     }
 
@@ -455,7 +587,7 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && path === '/api/practices') {
-      const body = await readJson(req)
+      const body = await json()
       const account = str(body.account)
       const partnerAccount = str(body.partnerAccount)
       let partner = str(body.partner) || 'AI 语伴'
@@ -589,7 +721,7 @@ const server = createServer(async (req, res) => {
 
     if (req.method === 'POST' && path === '/api/room/invite') {
       pruneRooms()
-      const body = await readJson(req)
+      const body = await json()
       const account = str(body.account)
       const clientId = str(body.clientId)
       if (!account || !clientId) return send(res, 400, { error: '缺少 account 或 clientId' })
@@ -608,12 +740,13 @@ const server = createServer(async (req, res) => {
         messages: [],
         recorded: false,
       }
+      saveRoomRow(room)
       rooms.set(room.id, room)
       return send(res, 201, { ok: true, roomId: room.id })
     }
 
     if (req.method === 'POST' && path === '/api/room/join') {
-      const body = await readJson(req)
+      const body = await json()
       const room = rooms.get(str(body.roomId).toUpperCase())
       const account = str(body.account)
       const clientId = str(body.clientId)
@@ -636,12 +769,13 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && path === '/api/room/leave') {
-      const body = await readJson(req)
+      const body = await json()
       const room = rooms.get(str(body.roomId).toUpperCase())
       if (!room) return send(res, 200, { ok: true })
       const clientId = str(body.clientId)
       if (room.host.clientId === clientId) {
         recordSession(room)
+        endRoomRow(room.id)
         rooms.delete(room.id)
       } else if (room.guest && room.guest.clientId === clientId) {
         recordSession(room)
@@ -652,7 +786,7 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && path === '/api/signal') {
-      const body = await readJson(req)
+      const body = await json()
       const room = rooms.get(str(body.roomId).toUpperCase())
       if (!room) return send(res, 404, { error: '房间不存在' })
       room.seq += 1
@@ -673,7 +807,7 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && path === '/api/queue') {
-      const body = await readJson(req)
+      const body = await json()
       const mode = body.mode === 'stretch' ? 'stretch' : 'chill'
       const account = str(body.account)
       const clientId = str(body.clientId)
@@ -704,7 +838,8 @@ const server = createServer(async (req, res) => {
           messages: [],
           recorded: false,
         }
-        rooms.set(room.id, room)
+        saveRoomRow(room)
+      rooms.set(room.id, room)
         pendingRoom.set(partner.clientId, room.id)
         pendingRoom.set(clientId, room.id)
         waitingByMode.set(mode, others.slice(1))
@@ -717,7 +852,7 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && path === '/api/queue/leave') {
-      const body = await readJson(req)
+      const body = await json()
       const mode = body.mode === 'stretch' ? 'stretch' : 'chill'
       const clientId = str(body.clientId)
       waitingByMode.set(mode, freshWaiters(mode).filter((w) => w.clientId !== clientId))
@@ -726,7 +861,7 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && path === '/api/presence') {
-      const body = await readJson(req)
+      const body = await json()
       const account = str(body.account)
       const clientId = str(body.clientId)
       if (!account || !clientId) return send(res, 400, { error: '缺少 account 或 clientId' })
@@ -738,7 +873,7 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && path === '/api/invite') {
-      const body = await readJson(req)
+      const body = await json()
       const fromAccount = str(body.fromAccount)
       const fromClientId = str(body.fromClientId)
       const toAccount = str(body.toAccount)
@@ -759,6 +894,7 @@ const server = createServer(async (req, res) => {
         messages: [],
         recorded: false,
       }
+      saveRoomRow(room)
       rooms.set(room.id, room)
 
       const invite: Invite = {
@@ -797,7 +933,7 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && path === '/api/invite/respond') {
-      const body = await readJson(req)
+      const body = await json()
       const invite = invites.get(str(body.inviteId).toUpperCase())
       const account = str(body.account)
       const clientId = str(body.clientId)
@@ -816,12 +952,13 @@ const server = createServer(async (req, res) => {
       room.guest = { clientId, account }
       room.startedAt = Date.now()
       room.recorded = false
+      saveRoomRow(room)
       invites.delete(invite.id)
       return send(res, 200, { ok: true, accepted: true, roomId: room.id })
     }
 
     if (req.method === 'POST' && path === '/api/room/create') {
-      const body = await readJson(req)
+      const body = await json()
       const account = str(body.account)
       const clientId = str(body.clientId)
       if (!account || !clientId) return send(res, 400, { error: '缺少 account 或 clientId' })
@@ -839,12 +976,13 @@ const server = createServer(async (req, res) => {
         messages: [],
         recorded: false,
       }
+      saveRoomRow(room)
       rooms.set(room.id, room)
       return send(res, 201, { ok: true, roomId: room.id })
     }
 
     if (req.method === 'POST' && path === '/api/transcript') {
-      const body = await readJson(req)
+      const body = await json()
       const account = str(body.account)
       const roomId = str(body.roomId)
       const text = str(body.text)
@@ -861,7 +999,7 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && path === '/api/ai/session') {
-      const body = await readJson(req)
+      const body = await json()
       const account = str(body.account)
       const topic = str(body.topic) || '最近一件让你开心的小事'
       const mode = body.mode === 'stretch' ? 'stretch' : 'chill'
@@ -893,7 +1031,7 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && path === '/api/ai/chat') {
-      const body = await readJson(req)
+      const body = await json()
       const session = aiSessions.get(str(body.sessionId))
       const message = str(body.message)
       if (!session) return send(res, 404, { error: '这个 AI 练习已经结束' })
@@ -913,7 +1051,7 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && path === '/api/ai/review') {
-      const body = await readJson(req)
+      const body = await json()
       const session = aiSessions.get(str(body.sessionId))
       const topic = session?.topic ?? str(body.topic)
       const transcript = str(body.transcript) || session?.messages.map((m) => `${m.role}: ${m.content}`).join('\n') || ''
@@ -968,7 +1106,7 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && path === '/api/friends/request') {
-      const body = await readJson(req)
+      const body = await json()
       const account = str(body.account)
       const target = str(body.target)
       if (!account || !target) return send(res, 400, { error: '缺少账号' })
@@ -1006,7 +1144,7 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && path === '/api/friends/respond') {
-      const body = await readJson(req)
+      const body = await json()
       const account = str(body.account)
       const from = str(body.from)
       const accept = body.accept === true
@@ -1030,7 +1168,7 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && path === '/api/friends/remove') {
-      const body = await readJson(req)
+      const body = await json()
       const account = str(body.account)
       const friend = str(body.friend)
       db.prepare(
@@ -1150,7 +1288,7 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && path === '/api/peer-review') {
-      const body = await readJson(req)
+      const body = await json()
       const from = str(body.from)
       const to = str(body.to)
       if (!from || !to || from === to) return send(res, 400, { error: '缺少账号' })
@@ -1207,7 +1345,7 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && path === '/api/messages') {
-      const body = await readJson(req)
+      const body = await json()
       const from = str(body.from)
       const to = str(body.to)
       const text = str(body.text).slice(0, 500)
@@ -1308,7 +1446,7 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && path === '/api/posts') {
-      const body = await readJson(req)
+      const body = await json()
       const account = str(body.account)
       const kind = body.kind === 'voice' ? 'voice' : 'quote'
       const topic = str(body.topic).slice(0, 20)
@@ -1332,7 +1470,7 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && path === '/api/posts/like') {
-      const body = await readJson(req)
+      const body = await json()
       const postId = Number(body.postId)
       const account = str(body.account)
       if (!postId || !account) return send(res, 400, { error: '缺少参数' })
@@ -1354,7 +1492,7 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && path === '/api/posts/comment') {
-      const body = await readJson(req)
+      const body = await json()
       const postId = Number(body.postId)
       const account = str(body.account)
       const text = str(body.text).slice(0, 200)
@@ -1371,7 +1509,7 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && path === '/api/posts/delete') {
-      const body = await readJson(req)
+      const body = await json()
       const postId = Number(body.postId)
       const account = str(body.account)
       const post = db.prepare('SELECT account FROM posts WHERE id = ?').get(postId) as
@@ -1386,7 +1524,29 @@ const server = createServer(async (req, res) => {
       return send(res, 200, { ok: true })
     }
 
+    if (req.method === 'GET' && path === '/api/ice') {
+      const iceServers: { urls: string; username?: string; credential?: string }[] = [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' },
+      ]
+      const turnUrl = (process.env.TURN_URL ?? '').trim()
+      if (turnUrl) {
+        iceServers.push({
+          urls: turnUrl,
+          username: process.env.TURN_USERNAME ?? '',
+          credential: process.env.TURN_CREDENTIAL ?? '',
+        })
+      }
+      return send(res, 200, { ok: true, iceServers, turn: Boolean(turnUrl) })
+    }
+
     if (path === '/api/health') return send(res, 200, { ok: true })
+
+    /* 生产模式：同一个端口顺便托管打包好的前端（dist/） */
+    if (req.method === 'GET' && !path.startsWith('/api/')) {
+      const served = await serveStatic(path, res)
+      if (served) return
+    }
 
     return send(res, 404, { error: '没有这个接口：' + path })
   } catch (err) {
@@ -1394,6 +1554,9 @@ const server = createServer(async (req, res) => {
     return send(res, 500, { error: '服务端出错，看终端日志' })
   }
 })
+
+// 房间表在内存里也要有一份：重启后把两小时内没结束的房间捞回来
+loadOpenRooms()
 
 server.listen(PORT, () => {
   console.log(`[api] http://localhost:${PORT} 就绪`)

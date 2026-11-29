@@ -50,9 +50,10 @@ Requires **Node.js 22.5+** (developed on Node 24; TypeScript files are run direc
 
 ```bash
 npm install
+cp .env.example .env.local     # optional: add your DeepSeek key, AUTH_SECRET, TURN settings
 
 # terminal 1 — API + database (creates data/app.db on first run)
-node server/index.ts
+node --env-file-if-exists=.env.local server/index.ts
 
 # terminal 2 — web app
 npm run dev
@@ -66,6 +67,29 @@ password: 123456
 ```
 
 The database is seeded on first start with 30 sample partners and 20 practice records for the demo account. Delete `data/app.db` to start over.
+
+## Production
+
+The API server also serves the built web app, so one port is enough:
+
+```bash
+npm run build          # writes dist/ (base "/")
+npm start              # API + static files on http://localhost:8787
+```
+
+Before exposing it:
+
+1. Set `AUTH_SECRET` in `.env.local` to a long random string — session tokens are signed with it.
+2. Set `DEEPSEEK_API_KEY` if you want the AI features (they degrade gracefully without it).
+3. Add a TURN server via `TURN_URL` / `TURN_USERNAME` / `TURN_CREDENTIAL` if peers behind symmetric NAT cannot connect; without it only STUN is offered.
+4. Terminate TLS in front of the server (nginx, Caddy, Cloudflare) — the microphone and WebRTC require HTTPS.
+
+### Security model
+
+- Sessions are stateless HMAC-SHA256 tokens (`Authorization: Bearer …`), valid for seven days.
+- Every `/api` route except `health`, `register` and `login` requires a valid token.
+- Write endpoints ignore any account field in the request body and use the token's account instead, so a client cannot act as another learner.
+- Passwords are stored as `scrypt` hashes with a per-account salt.
 
 ## Project layout
 

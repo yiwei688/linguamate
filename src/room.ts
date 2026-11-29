@@ -393,6 +393,15 @@ export function mountRoom(roomId: string): void {
   let ticker: number | undefined
   let alive = true
 
+  /* ICE 服务器：默认只用 STUN；服务端配了 TURN 就自动带上（对称 NAT 时靠它兜底） */
+  let iceServers: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }]
+  void api
+    .ice()
+    .then((res) => {
+      if (res.ok && Array.isArray(res.data.iceServers) && res.data.iceServers.length) iceServers = res.data.iceServers
+    })
+    .catch(() => undefined)
+
   /* 按等级定练习时长：目标是等级对应分钟，最低是目标的一半。
      URL 带 ?fast=1 时全部缩成 1/10，方便测试横幅和动效。 */
   const fastMode = new URLSearchParams(location.search).get('fast') === '1'
@@ -820,7 +829,7 @@ export function mountRoom(roomId: string): void {
 
   const buildPc = (): void => {
     closePc()
-    pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] })
+    pc = new RTCPeerConnection({ iceServers })
     sender = null
     offered = false
     pendingIce = []

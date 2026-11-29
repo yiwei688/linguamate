@@ -118,7 +118,26 @@ db.exec(`
     text       TEXT    NOT NULL,
     created_at INTEGER NOT NULL
   );
+
+  CREATE TABLE IF NOT EXISTS rooms (
+    id            TEXT PRIMARY KEY,
+    host_account  TEXT    NOT NULL,
+    guest_account TEXT,
+    mode          TEXT    NOT NULL DEFAULT 'chill',
+    topic         TEXT    NOT NULL DEFAULT '',
+    created_at    INTEGER NOT NULL,
+    ended_at      INTEGER
+  );
 `)
+
+// 房间表补两列：浏览器端的 clientId（重启后房主还能回到自己的房间）
+const roomCols = db.prepare('PRAGMA table_info(rooms)').all() as { name: string }[]
+if (!roomCols.some((c) => c.name === 'host_client')) {
+  db.exec("ALTER TABLE rooms ADD COLUMN host_client TEXT NOT NULL DEFAULT ''")
+}
+if (!roomCols.some((c) => c.name === 'guest_client')) {
+  db.exec("ALTER TABLE rooms ADD COLUMN guest_client TEXT NOT NULL DEFAULT ''")
+}
 
 // 轻量迁移：老库补两列（模式 / 对方标签），并把已有记录回填
 const practiceCols = db.prepare('PRAGMA table_info(practices)').all() as { name: string }[]

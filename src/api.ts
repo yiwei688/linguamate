@@ -5,6 +5,13 @@ import { mockRequest } from './mock'
 
 export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: string }
 
+const TOKEN_KEY = 'linguamate.token'
+
+function authHeaders(): Record<string, string> {
+  const token = localStorage.getItem(TOKEN_KEY) ?? ''
+  return token ? { authorization: `Bearer ${token}` } : {}
+}
+
 async function request<T>(path: string, body?: unknown): Promise<ApiResult<T>> {
   // 静态演示模式（GitHub Pages）：不发请求，直接用浏览器里的假数据
   if (__STATIC_DEMO__) return mockRequest<T>(path, body)
@@ -12,9 +19,19 @@ async function request<T>(path: string, body?: unknown): Promise<ApiResult<T>> {
   try {
     const res = await fetch('/api' + path, {
       method: body === undefined ? 'GET' : 'POST',
-      headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+      headers: body === undefined ? authHeaders() : { 'content-type': 'application/json', ...authHeaders() },
       body: body === undefined ? undefined : JSON.stringify(body),
     })
+
+    if (res.status === 401) {
+      // 令牌过期：清掉本地会话，回登录页
+      localStorage.removeItem('linguamate.session')
+      localStorage.removeItem(TOKEN_KEY)
+      const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
+      if (!location.hash.startsWith('#/login')) location.hash = '#/login'
+      return { ok: false, error: typeof data.error === 'string' ? data.error : '登录已过期，请重新登录' }
+    }
+
     const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
     if (!res.ok) {
       return { ok: false, error: typeof data.error === 'string' ? data.error : `请求失败（${res.status}）` }
@@ -108,10 +125,10 @@ export type SignalMessage = { seq: number; from: string; kind: string; data: unk
 
 export const api = {
   register: (input: { account: string; password: string; phone: string; email: string }) =>
-    request<{ ok: true; user: SessionUser }>('/register', input),
+    request<{ ok: true; user: SessionUser; token: string }>('/register', input),
 
   login: (input: { account: string; password: string }) =>
-    request<{ ok: true; user: SessionUser }>('/login', input),
+    request<{ ok: true; user: SessionUser; token: string }>('/login', input),
 
   levelAssess: (input: { readingText: string; answers: string[]; passage: string }) =>
     request<{
@@ -215,6 +232,8 @@ export const api = {
     request<{ ok: true }>('/transcript', input),
 
   aiStatus: () => request<{ ok: true; enabled: boolean }>('/ai/status'),
+
+  ice: () => request<{ ok: true; iceServers: RTCIceServer[]; turn: boolean }>('/ice'),
 
   aiSession: (input: { account: string; topic: string; mode: string; social: string }) =>
     request<{ ok: true; sessionId: string; greeting: string; persona: string; aiEnabled: boolean }>(

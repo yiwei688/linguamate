@@ -227,6 +227,9 @@ Transient state (rooms, invitations, presence, signalling messages) is held in m
 - **Single-file database.** `node:sqlite`; the database file is created on first start and seeded with sample data.
 - **Audio is peer-to-peer.** The server only relays session descriptions and network candidates.
 - **Server-side accounting.** Session records are produced by the server, not by either client, so both participants always receive one.
+- **Stateless sessions.** Login returns an HMAC-SHA256 signed token; the browser sends it as `Authorization: Bearer …`. No session table is needed.
+- **One port in production.** When `dist/` exists the API server also serves the built web app, so `npm start` is enough.
+- **Rooms survive restarts.** Room metadata (host, guest, topic, track, client identifiers) is stored in SQLite; open rooms from the last two hours are reloaded on boot, and WebRTC re-signals through the existing retry path.
 
 ## 8. Known limitations
 
@@ -234,15 +237,14 @@ Transient state (rooms, invitations, presence, signalling messages) is held in m
 | --- | --- |
 | Speech recognition runs in the browser | Chrome/Edge only, requires a network connection, and accuracy varies by microphone |
 | Model features need a key | Without `DEEPSEEK_API_KEY`, assessment falls back to rule scores and reviews fall back to fixed templates |
-| No relay (TURN) server | Calls work on the same machine or local network; some corporate or mobile networks will not connect |
-| Rooms held in memory | A service restart ends all open rooms |
-| No authentication token | Account identifiers travel in request parameters; acceptable for a local demonstration, not for public deployment |
-| No rate limiting or abuse protection | Not intended for open internet exposure |
+| TURN must be supplied | Only STUN is configured by default; peers behind symmetric NAT will not connect until `TURN_URL` is set |
+| No rate limiting or abuse protection | Not intended for open internet exposure without a reverse proxy in front |
 | Static demo cannot register persistently | Demo accounts are reset on reload |
+| Tokens are not revocable | Signing out clears the browser copy; a stolen token stays valid until it expires (seven days) |
 
 ## 9. Roadmap
 
-1. Friend list, practice community feed, and structured peer feedback.
-2. Voice input for the AI partner (speech synthesis is already used for its replies).
-3. Token-based authentication and a deployable server configuration.
-4. A turn fallback when peer-to-peer audio cannot connect.
+1. Token revocation and refresh, plus rate limiting for public deployment.
+2. A bundled TURN configuration and connection-quality indicator.
+3. Speech synthesis in the learner's own voice for shadowing practice.
+4. Moderation tools for the community feed.
