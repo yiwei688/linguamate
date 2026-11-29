@@ -459,8 +459,8 @@ const server = createServer(async (req, res) => {
     if (req.method === 'GET' && path === '/api/profile') {
       const account = url.searchParams.get('account') ?? ''
 
-      const user = db.prepare('SELECT account, level, tags FROM users WHERE account = ?').get(account) as
-        | { account: string; level: string; tags: string }
+      const user = db.prepare('SELECT account, level, tags, level_comment, self_desc FROM users WHERE account = ?').get(account) as
+        | { account: string; level: string; tags: string; level_comment: string; self_desc: string }
         | undefined
       if (!user) return send(res, 404, { error: '账号不存在' })
 
@@ -525,7 +525,13 @@ const server = createServer(async (req, res) => {
 
       return send(res, 200, {
         ok: true,
-        user: { account: user.account, level: user.level, tags: user.tags.split(',').filter(Boolean) },
+        user: {
+          account: user.account,
+          level: user.level,
+          tags: user.tags.split(',').filter(Boolean),
+          levelComment: user.level_comment ?? '',
+          selfDesc: user.self_desc ?? '',
+        },
         stats: { totalMinutes, sessions },
         recent: rows.map((r) => ({
           partner: r.partner_name,

@@ -2,10 +2,26 @@
 // 打包命令见 package.json 的 build:static，入口在 api.ts。
 import type { ApiResult, Partner, Profile, PracticeItem } from './api'
 
-type MockUser = { account: string; password: string; level: string; tags: string[]; assessed: number }
+type MockUser = {
+  account: string
+  password: string
+  level: string
+  tags: string[]
+  assessed: number
+  levelComment?: string
+  selfDesc?: string
+}
 
 const users: MockUser[] = [
-  { account: 'demo', password: '123456', level: 'B1', tags: ['电影迷', '慢热型'], assessed: 1 },
+  {
+    account: 'demo',
+    password: '123456',
+    level: 'B1',
+    tags: ['电影迷', '慢热型'],
+    assessed: 1,
+    levelComment: '表达连贯、语法基本准确；建议多补充细节，并注意过去时的动词形式。',
+    selfDesc: '大三学生，想练口语但容易紧张',
+  },
   { account: 'test', password: '123456', level: 'B2', tags: ['科技控', '破冰者'], assessed: 1 },
 ]
 
@@ -79,7 +95,13 @@ function buildProfile(account: string): ApiResult<Profile> {
   return {
     ok: true,
     data: {
-      user: { account: user.account, level: user.level, tags: user.tags },
+      user: {
+        account: user.account,
+        level: user.level,
+        tags: user.tags,
+        levelComment: user.levelComment ?? '',
+        selfDesc: user.selfDesc ?? '',
+      },
       stats: { totalMinutes, sessions: all.length },
       recent: all.slice(0, 20),
       topics,
@@ -180,6 +202,9 @@ export async function mockRequest<T>(path: string, body?: unknown): Promise<ApiR
 
     user.level = level
     user.tags = tags
+    const assess = payload.assess as { comment?: unknown } | undefined
+    if (typeof assess?.comment === 'string') user.levelComment = assess.comment
+    user.selfDesc = String(payload.selfDesc ?? '')
     user.assessed = 1
     return {
       ok: true,

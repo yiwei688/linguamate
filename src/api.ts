@@ -48,7 +48,7 @@ export type PracticeItem = {
 }
 
 export type Profile = {
-  user: { account: string; level: string; tags: string[] }
+  user: { account: string; level: string; tags: string[]; levelComment?: string; selfDesc?: string }
   stats: { totalMinutes: number; sessions: number }
   recent: PracticeItem[]
   topics: { tag: string; minutes: number }[]

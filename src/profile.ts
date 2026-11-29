@@ -144,6 +144,14 @@ function profileHtml(data: Profile): string {
         ${user.tags.map((t) => `<span class="tag">${t}</span>`).join('')}
       </div>
 
+      ${
+        user.levelComment
+          ? `<div class="level-note"><b>定级评语</b><span>${user.levelComment.replace(/[<>&]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' })[c] ?? c)}</span></div>`
+          : ''
+      }
+
+      ${user.selfDesc ? `<p class="self-desc">${user.selfDesc}</p>` : ''}
+
       <div class="stats">
         <div class="stat"><b>${data.stats.totalMinutes}</b><span>累计练习分钟</span></div>
         <div class="stat"><b>${data.stats.sessions}</b><span>练习次数</span></div>
