@@ -122,6 +122,40 @@
   color: var(--muted);
 }
 
+/* 好友与互评 */
+.social-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.social-line .warn {
+  color: #b91c1c;
+}
+
+.social-stars-box {
+  display: grid;
+  gap: 5px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fafbfc;
+}
+
+.social-star-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12.5px;
+}
+
+.social-stars {
+  color: #f0a91b;
+  letter-spacing: 1px;
+}
+
 /* 三个数字并排 */
 .stats {
   display: grid;

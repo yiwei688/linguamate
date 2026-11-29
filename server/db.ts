@@ -58,6 +58,38 @@ db.exec(`
     improvement  TEXT    NOT NULL DEFAULT '',
     created_at   INTEGER NOT NULL
   );
+
+  CREATE TABLE IF NOT EXISTS friendships (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    requester  TEXT    NOT NULL,
+    addressee  TEXT    NOT NULL,
+    status     TEXT    NOT NULL DEFAULT 'pending',
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_friend_pair ON friendships(requester, addressee);
+
+  CREATE TABLE IF NOT EXISTS peer_reviews (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    from_account  TEXT    NOT NULL,
+    to_account    TEXT    NOT NULL,
+    room_id       TEXT    NOT NULL DEFAULT '',
+    fluency       INTEGER NOT NULL,
+    pronunciation INTEGER NOT NULL,
+    vocabulary    INTEGER NOT NULL,
+    content       INTEGER NOT NULL,
+    comment       TEXT    NOT NULL DEFAULT '',
+    created_at    INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS messages (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    from_account TEXT    NOT NULL,
+    to_account   TEXT    NOT NULL,
+    text         TEXT    NOT NULL,
+    created_at   INTEGER NOT NULL,
+    read_at      INTEGER
+  );
 `)
 
 // 轻量迁移：老库补两列（模式 / 对方标签），并把已有记录回填

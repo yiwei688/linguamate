@@ -1,4 +1,4 @@
-import './profile.css'
+﻿import './profile.css'
 import { api, type Profile, type PracticeItem } from './api'
 import { currentUser, logout } from './auth'
 
@@ -213,6 +213,7 @@ export function profileView(): string {
       <div class="brand"><span class="logo">L</span>LinguaMate</div>
       <div class="top-actions">
         <a class="pill-link" href="#/app">返回大厅</a>
+        <a class="pill-link" href="#/friends">好友</a>
         <button class="link-quit" type="button" id="profile-logout">退出</button>
       </div>
     </div>

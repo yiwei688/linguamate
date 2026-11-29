@@ -136,7 +136,19 @@ Level and tags; total practice minutes; session count; date of the most recent s
 | Review | On finishing, a blocking card separates one concrete strength from one concrete improvement, generated from the transcript; the transcript is saved |
 | Cost control | Only the last twelve turns are sent as context |
 
-### 3.10 Growth profile and achievements
+### 3.10 Friends, peer review and messages
+
+| Item | Behaviour |
+| --- | --- |
+| Adding a friend | Search by account, or one click at the end of a practice session; the other side accepts or declines |
+| Friend list | Level, tags, sessions and minutes per friend, with a badge for unread messages |
+| Peer review | Four one-to-five star ratings (fluency, pronunciation, vocabulary, content) plus an optional one-line comment, given at the end of a session |
+| Session summary | Shows the AI review and the partner's review of the learner side by side; the partner's block fills in automatically once submitted |
+| Profile of a friend | Level, tags, practice volume, average peer ratings and the three most recent comments |
+| Messages | Offline text messages; unread counts are shown, the list refreshes every five seconds and a toast announces new arrivals |
+| Where ratings appear | Peer ratings live on the friends page and a friend's profile; the personal page shows only the AI review |
+
+### 3.11 Growth profile and achievements
 
 | Item | Behaviour |
 | --- | --- |

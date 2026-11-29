@@ -165,8 +165,27 @@ function pruneRooms(): void {
   }
 }
 
-/* ---------------- AI 练习会话 ---------------- */
+/** 好友/资料页共用的用户小卡片 */
+function userCard(
+  account: string,
+): { account: string; level: string; tags: string[]; sessions: number; minutes: number } | null {
+  const row = db.prepare('SELECT account, level, tags FROM users WHERE account = ?').get(account) as
+    | { account: string; level: string; tags: string }
+    | undefined
+  if (!row) return null
+  const stats = db
+    .prepare('SELECT COUNT(*) AS c, COALESCE(SUM(minutes), 0) AS m FROM practices WHERE user_account = ?')
+    .get(account) as { c: number; m: number }
+  return {
+    account: row.account,
+    level: row.level,
+    tags: row.tags.split(',').filter(Boolean),
+    sessions: stats.c,
+    minutes: stats.m,
+  }
+}
 
+/* ---------------- AI 练习会话 ---------------- */
 type AiSession = {
   id: string
   account: string
@@ -911,6 +930,295 @@ const server = createServer(async (req, res) => {
       } catch (err) {
         return send(res, 502, { error: err instanceof Error ? err.message : 'AI 暂时不可用' })
       }
+    }
+
+    /* ---------------- 好友 / 互评 / 私信 ---------------- */
+
+    if (req.method === 'GET' && path === '/api/friends') {
+      const account = url.searchParams.get('account') ?? ''
+      if (!account) return send(res, 400, { error: '缺少 account' })
+
+      const rows = db
+        .prepare(
+          'SELECT requester, addressee, status, created_at FROM friendships WHERE requester = ? OR addressee = ?',
+        )
+        .all(account, account) as { requester: string; addressee: string; status: string; created_at: number }[]
+
+      const friends: unknown[] = []
+      const incoming: unknown[] = []
+      const outgoing: unknown[] = []
+
+      for (const row of rows) {
+        const other = row.requester === account ? row.addressee : row.requester
+        const card = userCard(other)
+        if (!card) continue
+        if (row.status === 'accepted') {
+          const unread = db
+            .prepare('SELECT COUNT(*) AS c FROM messages WHERE to_account = ? AND from_account = ? AND read_at IS NULL')
+            .get(account, other) as { c: number }
+          friends.push({ ...card, unread: unread.c, since: row.created_at })
+        } else if (row.addressee === account) {
+          incoming.push({ ...card, requestedAt: row.created_at })
+        } else {
+          outgoing.push({ ...card, requestedAt: row.created_at })
+        }
+      }
+
+      return send(res, 200, { ok: true, friends, incoming, outgoing })
+    }
+
+    if (req.method === 'POST' && path === '/api/friends/request') {
+      const body = await readJson(req)
+      const account = str(body.account)
+      const target = str(body.target)
+      if (!account || !target) return send(res, 400, { error: '缺少账号' })
+      if (account === target) return send(res, 400, { error: '不能加自己' })
+      if (!userCard(target)) return send(res, 404, { error: '没有这个账号' })
+
+      const existing = db
+        .prepare(
+          `SELECT requester, addressee, status FROM friendships
+           WHERE (requester = ? AND addressee = ?) OR (requester = ? AND addressee = ?)`,
+        )
+        .get(account, target, target, account) as
+        | { requester: string; addressee: string; status: string }
+        | undefined
+
+      if (existing?.status === 'accepted') return send(res, 409, { error: '已经是好友了' })
+      if (existing) {
+        if (existing.requester === account) return send(res, 409, { error: '已经发过请求，等对方确认' })
+        // 对方先发过 → 直接成为好友
+        db.prepare('UPDATE friendships SET status = ? WHERE requester = ? AND addressee = ?').run(
+          'accepted',
+          target,
+          account,
+        )
+        return send(res, 200, { ok: true, accepted: true })
+      }
+
+      db.prepare('INSERT INTO friendships (requester, addressee, status, created_at) VALUES (?, ?, ?, ?)').run(
+        account,
+        target,
+        'pending',
+        Date.now(),
+      )
+      return send(res, 201, { ok: true, accepted: false })
+    }
+
+    if (req.method === 'POST' && path === '/api/friends/respond') {
+      const body = await readJson(req)
+      const account = str(body.account)
+      const from = str(body.from)
+      const accept = body.accept === true
+      if (!account || !from) return send(res, 400, { error: '缺少账号' })
+
+      const row = db
+        .prepare('SELECT status FROM friendships WHERE requester = ? AND addressee = ?')
+        .get(from, account) as { status: string } | undefined
+      if (!row) return send(res, 404, { error: '没有这条请求' })
+
+      if (accept) {
+        db.prepare('UPDATE friendships SET status = ? WHERE requester = ? AND addressee = ?').run(
+          'accepted',
+          from,
+          account,
+        )
+        return send(res, 200, { ok: true, accepted: true })
+      }
+      db.prepare('DELETE FROM friendships WHERE requester = ? AND addressee = ?').run(from, account)
+      return send(res, 200, { ok: true, accepted: false })
+    }
+
+    if (req.method === 'POST' && path === '/api/friends/remove') {
+      const body = await readJson(req)
+      const account = str(body.account)
+      const friend = str(body.friend)
+      db.prepare(
+        `DELETE FROM friendships
+         WHERE (requester = ? AND addressee = ?) OR (requester = ? AND addressee = ?)`,
+      ).run(account, friend, friend, account)
+      return send(res, 200, { ok: true })
+    }
+
+    if (req.method === 'GET' && path === '/api/friends/search') {
+      const q = (url.searchParams.get('q') ?? '').trim()
+      const account = url.searchParams.get('account') ?? ''
+      if (!q) return send(res, 200, { ok: true, users: [] })
+      if (q === account) return send(res, 200, { ok: true, users: [] })
+
+      const rows = db
+        .prepare('SELECT account FROM users WHERE account LIKE ? AND account <> ? LIMIT 10')
+        .all(`%${q}%`, account) as { account: string }[]
+
+      const users = rows
+        .map((r) => {
+          const card = userCard(r.account)
+          if (!card) return null
+          const rel = db
+            .prepare(
+              `SELECT requester, addressee, status FROM friendships
+               WHERE (requester = ? AND addressee = ?) OR (requester = ? AND addressee = ?)`,
+            )
+            .get(account, r.account, r.account, account) as
+            | { requester: string; addressee: string; status: string }
+            | undefined
+          const state = !rel
+            ? 'none'
+            : rel.status === 'accepted'
+              ? 'friend'
+              : rel.requester === account
+                ? 'outgoing'
+                : 'incoming'
+          return { ...card, state }
+        })
+        .filter(Boolean)
+
+      return send(res, 200, { ok: true, users })
+    }
+
+    if (req.method === 'GET' && path === '/api/users/view') {
+      const target = url.searchParams.get('account') ?? ''
+      const viewer = url.searchParams.get('viewer') ?? ''
+      const card = userCard(target)
+      if (!card) return send(res, 404, { error: '没有这个账号' })
+
+      const peer = db
+        .prepare('SELECT COUNT(*) AS c, AVG(fluency) AS f, AVG(pronunciation) AS p, AVG(vocabulary) AS v, AVG(content) AS ct FROM peer_reviews WHERE to_account = ?')
+        .get(target) as { c: number; f: number | null; p: number | null; v: number | null; ct: number | null }
+
+      const comments = db
+        .prepare('SELECT from_account, comment, created_at FROM peer_reviews WHERE to_account = ? AND comment <> ? ORDER BY created_at DESC LIMIT 3')
+        .all(target, '') as { from_account: string; comment: string; created_at: number }[]
+
+      const isFriend = Boolean(
+        db
+          .prepare(
+            `SELECT 1 FROM friendships WHERE status = 'accepted'
+             AND ((requester = ? AND addressee = ?) OR (requester = ? AND addressee = ?))`,
+          )
+          .get(viewer, target, target, viewer),
+      )
+
+      return send(res, 200, {
+        ok: true,
+        user: card,
+        isFriend,
+        peer: {
+          count: peer.c,
+          avg: {
+            fluency: Math.round(peer.f ?? 0),
+            pronunciation: Math.round(peer.p ?? 0),
+            vocabulary: Math.round(peer.v ?? 0),
+            content: Math.round(peer.ct ?? 0),
+          },
+          comments,
+        },
+      })
+    }
+
+    if (req.method === 'GET' && path === '/api/peer-review/latest') {
+      const to = url.searchParams.get('to') ?? ''
+      const from = url.searchParams.get('from') ?? ''
+      if (!to) return send(res, 400, { error: '缺少账号' })
+
+      const row = (
+        from
+          ? db
+              .prepare(
+                'SELECT from_account, to_account, fluency, pronunciation, vocabulary, content, comment, created_at FROM peer_reviews WHERE to_account = ? AND from_account = ? ORDER BY created_at DESC LIMIT 1',
+              )
+              .get(to, from)
+          : db
+              .prepare(
+                'SELECT from_account, to_account, fluency, pronunciation, vocabulary, content, comment, created_at FROM peer_reviews WHERE to_account = ? ORDER BY created_at DESC LIMIT 1',
+              )
+              .get(to)
+      ) as
+        | {
+            from_account: string
+            to_account: string
+            fluency: number
+            pronunciation: number
+            vocabulary: number
+            content: number
+            comment: string
+            created_at: number
+          }
+        | undefined
+
+      return send(res, 200, { ok: true, review: row ?? null })
+    }
+
+    if (req.method === 'POST' && path === '/api/peer-review') {
+      const body = await readJson(req)
+      const from = str(body.from)
+      const to = str(body.to)
+      if (!from || !to || from === to) return send(res, 400, { error: '缺少账号' })
+
+      const clampStar = (v: unknown): number => {
+        const n = Number(v)
+        return Number.isFinite(n) ? Math.max(1, Math.min(5, Math.round(n))) : 3
+      }
+
+      db.prepare(
+        `INSERT INTO peer_reviews (from_account, to_account, room_id, fluency, pronunciation, vocabulary, content, comment, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        from,
+        to,
+        str(body.roomId),
+        clampStar(body.fluency),
+        clampStar(body.pronunciation),
+        clampStar(body.vocabulary),
+        clampStar(body.content),
+        str(body.comment).slice(0, 120),
+        Date.now(),
+      )
+
+      return send(res, 201, { ok: true })
+    }
+
+    if (req.method === 'GET' && path === '/api/messages') {
+      const account = url.searchParams.get('account') ?? ''
+      const withWho = url.searchParams.get('with') ?? ''
+      if (!account || !withWho) return send(res, 400, { error: '缺少账号' })
+
+      const list = db
+        .prepare(
+          `SELECT id, from_account, to_account, text, created_at FROM messages
+           WHERE (from_account = ? AND to_account = ?) OR (from_account = ? AND to_account = ?)
+           ORDER BY created_at ASC LIMIT 200`,
+        )
+        .all(account, withWho, withWho, account) as {
+        id: number
+        from_account: string
+        to_account: string
+        text: string
+        created_at: number
+      }[]
+
+      db.prepare('UPDATE messages SET read_at = ? WHERE to_account = ? AND from_account = ? AND read_at IS NULL').run(
+        Date.now(),
+        account,
+        withWho,
+      )
+
+      return send(res, 200, { ok: true, messages: list })
+    }
+
+    if (req.method === 'POST' && path === '/api/messages') {
+      const body = await readJson(req)
+      const from = str(body.from)
+      const to = str(body.to)
+      const text = str(body.text).slice(0, 500)
+      if (!from || !to || !text) return send(res, 400, { error: '写点什么再发' })
+      db.prepare('INSERT INTO messages (from_account, to_account, text, created_at) VALUES (?, ?, ?, ?)').run(
+        from,
+        to,
+        text,
+        Date.now(),
+      )
+      return send(res, 201, { ok: true })
     }
 
     if (path === '/api/health') return send(res, 200, { ok: true })

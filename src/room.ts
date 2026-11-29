@@ -29,6 +29,17 @@ function speakPlain(text: string): void {
   }
 }
 
+type PeerReviewRow = {
+  from_account: string
+  to_account: string
+  fluency: number
+  pronunciation: number
+  vocabulary: number
+  content: number
+  comment: string
+  created_at: number
+}
+
 const LINK_TEXT: Record<string, string> = {
   new: '准备中',
   connecting: '正在连接…',
@@ -344,6 +355,22 @@ export function roomView(roomId: string): string {
         <p class="left-text">本次练习小结</p>
         <p class="summary-meta" id="sum-meta"></p>
         <p class="ai-comment" id="sum-comment">正在生成评语…</p>
+
+        <div class="peer-box" id="peer-box" hidden>
+          <p class="peer-title">给 TA 打个分（可选）</p>
+          <div class="peer-rows" id="peer-rows"></div>
+          <input class="peer-comment" id="peer-comment" maxlength="60" placeholder="一句话点评（可选）" />
+          <div class="peer-actions">
+            <button class="btn ghost sm" id="peer-send" type="button">提交互评</button>
+            <button class="btn ghost sm" id="friend-add" type="button">加 TA 为好友</button>
+          </div>
+        </div>
+
+        <div class="peer-inbox" id="peer-inbox" hidden>
+          <p class="peer-title">对方给你的评价</p>
+          <div id="peer-inbox-body"></div>
+        </div>
+
         <div class="save-actions">
           <button class="btn ghost sm" id="save-no" type="button">不保存记录</button>
           <button class="btn sm" id="save-yes" type="button">保存记录并返回</button>
@@ -1025,14 +1052,120 @@ export function mountRoom(roomId: string): void {
   const saveMask = $<HTMLDivElement>('#save-mask')
   const sumMeta = $<HTMLParagraphElement>('#sum-meta')
   const sumComment = $<HTMLParagraphElement>('#sum-comment')
+  const peerBox = $<HTMLDivElement>('#peer-box')
+  const peerRows = $<HTMLDivElement>('#peer-rows')
+  const peerComment = $<HTMLInputElement>('#peer-comment')
+
+  const PEER_DIMS: { key: string; label: string }[] = [
+    { key: 'fluency', label: '流利度' },
+    { key: 'pronunciation', label: '发音' },
+    { key: 'vocabulary', label: '词汇' },
+    { key: 'content', label: '内容' },
+  ]
+  const peerStars: Record<string, number> = { fluency: 0, pronunciation: 0, vocabulary: 0, content: 0 }
+
+  const paintPeerRows = (): void => {
+    peerRows.innerHTML = PEER_DIMS.map(
+      (d) => `<div class="peer-row">
+        <span>${d.label}</span>
+        <span class="peer-stars">${[1, 2, 3, 4, 5]
+          .map(
+            (n) =>
+              `<button class="star ${peerStars[d.key] >= n ? 'on' : ''}" type="button" data-dim="${d.key}" data-n="${n}">★</button>`,
+          )
+          .join('')}</span>
+      </div>`,
+    ).join('')
+    peerRows.querySelectorAll<HTMLButtonElement>('.star').forEach((btn) => {
+      btn.onclick = () => {
+        const dim = btn.dataset.dim ?? ''
+        peerStars[dim] = Number(btn.dataset.n ?? 0)
+        paintPeerRows()
+      }
+    })
+  }
+
+  /** 对手是真人账号时，才给互评和加好友 */
+  const setupPeerBox = (): void => {
+    const isHuman = peerLabel !== '对方' && peerLabel.length > 0
+    peerBox.hidden = !isHuman
+    const inbox = $<HTMLDivElement>('#peer-inbox')
+    inbox.hidden = !isHuman
+    if (!isHuman) return
+    paintPeerRows()
+    watchPeerInbox()
+
+    $<HTMLButtonElement>('#peer-send').onclick = async () => {
+      const btn = $<HTMLButtonElement>('#peer-send')
+      btn.disabled = true
+      const res = await api.peerReview({
+        from: me.account,
+        to: peerLabel,
+        roomId,
+        fluency: peerStars.fluency || 3,
+        pronunciation: peerStars.pronunciation || 3,
+        vocabulary: peerStars.vocabulary || 3,
+        content: peerStars.content || 3,
+        comment: peerComment.value.trim(),
+      })
+      btn.textContent = res.ok ? '已提交' : '提交失败'
+      if (res.ok) peerComment.value = ''
+    }
+
+    const friendBtn = $<HTMLButtonElement>('#friend-add')
+    friendBtn.onclick = async () => {
+      friendBtn.disabled = true
+      const res = await api.friendRequest({ account: me.account, target: peerLabel })
+      friendBtn.textContent = res.ok ? (res.data.accepted ? '已成为好友' : '请求已发出') : res.error
+    }
+
+    // 已经是好友就说明白，按钮不再可点（每次开小结都重新查，关系变了立刻跟上）
+    void api.userView(peerLabel, me.account).then((res) => {
+      if (res.ok && res.data.isFriend) {
+        friendBtn.textContent = '已是好友'
+        friendBtn.disabled = true
+      }
+    })
+  }
+
+  /* 对方给你的评价：先占位，每 3 秒查一次，出现就停 */
+  let peerWatch: number | undefined
+  const paintPeerInbox = (r: PeerReviewRow | null): void => {
+    const el = $<HTMLDivElement>('#peer-inbox-body')
+    if (!el) return
+    if (!r) {
+      el.innerHTML = '<p class="peer-wait">对方还没给你评价，提交后这里会自动出现。</p>'
+      return
+    }
+    el.innerHTML = `
+      <div class="peer-stars-line">${'★'.repeat(Math.round(r.fluency))}${'☆'.repeat(Math.max(0, 5 - Math.round(r.fluency)))} 流利 · ${starText(r.pronunciation)} 发音</div>
+      <div class="peer-stars-line">${starText(r.vocabulary)} 词汇 · ${starText(r.content)} 内容</div>
+      ${r.comment ? `<p class="peer-comment-text">「${escapeHtml(r.comment)}」</p>` : ''}`
+  }
+
+  const starText = (n: number): string => `${'★'.repeat(Math.round(n))}${'☆'.repeat(Math.max(0, 5 - Math.round(n)))}`
+
+  const watchPeerInbox = (): void => {
+    window.clearInterval(peerWatch)
+    const tick = async (): Promise<void> => {
+      const res = await api.peerLatest(me.account, peerLabel)
+      if (!res.ok) return
+      paintPeerInbox(res.data.review)
+      if (res.data.review) window.clearInterval(peerWatch)
+    }
+    void tick()
+    peerWatch = window.setInterval(() => void tick(), 3000)
+  }
 
   const openSummary = async (): Promise<void> => {
     if (ticker) window.clearInterval(ticker)
     window.clearInterval(idleTimer)
+    window.clearInterval(peerWatch)
     const minutes = Math.max(1, Math.round((Date.now() - started) / 60000))
     const modeLabel = roomMode === 'stretch' ? '挑战进阶' : '轻松闲聊'
     sumMeta.textContent = `已练 ${minutes} 分钟 · ${modeLabel} · 话题：${topicEl.textContent ?? ''}`
     saveMask.hidden = false
+    setupPeerBox()
 
     if (transcriptLines.length === 0) {
       sumComment.textContent = '这次没有识别到文字，评语略过。'
@@ -1101,5 +1234,6 @@ export function mountRoom(roomId: string): void {
     if (ticker) window.clearInterval(ticker)
     window.clearInterval(poller)
     window.clearInterval(idleTimer)
+    window.clearInterval(peerWatch)
   })
 }

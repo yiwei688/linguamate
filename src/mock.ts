@@ -272,6 +272,13 @@ export async function mockRequest<T>(path: string, body?: unknown): Promise<ApiR
     return { ok: true, data: { ok: true, practices: list } as unknown as T }
   }
 
+  if (route.startsWith('/friends') || route.startsWith('/users') || route === '/peer-review') {
+    return { ok: false, error: '静态演示模式：好友和互评需要本地服务器' }
+  }
+  if (route === '/messages') {
+    return { ok: false, error: '静态演示模式：私信需要本地服务器' }
+  }
+
   if (route.startsWith('/ai')) {
     return { ok: false, error: '静态演示模式：AI 练习需要本地服务器（和 API key）' }
   }

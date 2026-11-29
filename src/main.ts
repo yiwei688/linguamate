@@ -4,6 +4,7 @@ import { lobbyView, mountLobby } from './lobby'
 import { profileView, mountProfile } from './profile'
 import { levelView, mountLevel } from './level'
 import { aiView, mountAi } from './ai'
+import { friendsView, mountFriends } from './friends'
 import { joinView, mountJoin, roomView, mountRoom, waitView, mountWait } from './room'
 import { runCleanups } from './lifecycle'
 
@@ -180,11 +181,17 @@ function route(): void {
     page === 'me' ||
     page === 'level' ||
     page === 'ai' ||
+    page === 'friends' ||
     page === 'wait' ||
     page === 'join' ||
     page === 'room'
   if (needsLogin && !currentUser()) {
     location.hash = '#/login'
+    return
+  }
+
+  if (page === 'friends') {
+    render(friendsView(), mountFriends)
     return
   }
 

@@ -56,6 +56,24 @@ export type Profile = {
   badges: { id: string; title: string; unlocked: boolean }[]
 }
 
+export type FriendCard = {
+  account: string
+  level: string
+  tags: string[]
+  sessions: number
+  minutes: number
+  unread?: number
+  since?: number
+  requestedAt?: number
+  state?: 'none' | 'friend' | 'incoming' | 'outgoing'
+}
+
+export type PeerSummary = {
+  count: number
+  avg: { fluency: number; pronunciation: number; vocabulary: number; content: number }
+  comments: { from_account: string; comment: string; created_at: number }[]
+}
+
 export type RoomPublic = {
   id: string
   partner: string
@@ -190,6 +208,63 @@ export const api = {
 
   aiReview: (input: { account?: string; sessionId?: string; topic: string; transcript: string }) =>
     request<{ ok: true; strength: string; improvement: string }>('/ai/review', input),
+
+  friends: (account: string) =>
+    request<{ ok: true; friends: FriendCard[]; incoming: FriendCard[]; outgoing: FriendCard[] }>(
+      `/friends?account=${encodeURIComponent(account)}`,
+    ),
+
+  friendRequest: (input: { account: string; target: string }) =>
+    request<{ ok: true; accepted: boolean }>('/friends/request', input),
+
+  friendRespond: (input: { account: string; from: string; accept: boolean }) =>
+    request<{ ok: true; accepted: boolean }>('/friends/respond', input),
+
+  friendRemove: (input: { account: string; friend: string }) => request<{ ok: true }>('/friends/remove', input),
+
+  friendSearch: (q: string, account: string) =>
+    request<{ ok: true; users: FriendCard[] }>(
+      `/friends/search?q=${encodeURIComponent(q)}&account=${encodeURIComponent(account)}`,
+    ),
+
+  userView: (account: string, viewer: string) =>
+    request<{ ok: true; user: FriendCard; isFriend: boolean; peer: PeerSummary }>(
+      `/users/view?account=${encodeURIComponent(account)}&viewer=${encodeURIComponent(viewer)}`,
+    ),
+
+  peerReview: (input: {
+    from: string
+    to: string
+    roomId: string
+    fluency: number
+    pronunciation: number
+    vocabulary: number
+    content: number
+    comment: string
+  }) => request<{ ok: true }>('/peer-review', input),
+
+  peerLatest: (to: string, from: string) =>
+    request<{
+      ok: true
+      review: {
+        from_account: string
+        to_account: string
+        fluency: number
+        pronunciation: number
+        vocabulary: number
+        content: number
+        comment: string
+        created_at: number
+      } | null
+    }>(`/peer-review/latest?to=${encodeURIComponent(to)}&from=${encodeURIComponent(from)}`),
+
+  messages: (account: string, withWho: string) =>
+    request<{
+      ok: true
+      messages: { id: number; from_account: string; to_account: string; text: string; created_at: number }[]
+    }>(`/messages?account=${encodeURIComponent(account)}&with=${encodeURIComponent(withWho)}`),
+
+  sendMessage: (input: { from: string; to: string; text: string }) => request<{ ok: true }>('/messages', input),
 
   signalSend: (input: { roomId: string; from: string; kind: string; data: unknown }) =>
     request<{ ok: true; seq: number }>('/signal', input),
