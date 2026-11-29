@@ -1277,6 +1277,11 @@ const server = createServer(async (req, res) => {
         const liked = Boolean(
           db.prepare('SELECT 1 FROM post_likes WHERE post_id = ? AND account = ?').get(p.id, account),
         )
+        const comments = db
+          .prepare(
+            'SELECT id, account, text, created_at FROM post_comments WHERE post_id = ? ORDER BY created_at ASC LIMIT 50',
+          )
+          .all(p.id) as { id: number; account: string; text: string; created_at: number }[]
         return {
           id: p.id,
           account: p.account,
@@ -1291,6 +1296,7 @@ const server = createServer(async (req, res) => {
           likes: likes.c,
           liked,
           mine: p.account === account,
+          comments: comments.map((c) => ({ id: c.id, account: c.account, text: c.text, at: c.created_at })),
         }
       })
 
@@ -1347,6 +1353,23 @@ const server = createServer(async (req, res) => {
       return send(res, 200, { ok: true, liked: !existing, likes: count.c })
     }
 
+    if (req.method === 'POST' && path === '/api/posts/comment') {
+      const body = await readJson(req)
+      const postId = Number(body.postId)
+      const account = str(body.account)
+      const text = str(body.text).slice(0, 200)
+      if (!postId || !account || !text) return send(res, 400, { error: '写点什么再发' })
+      if (!db.prepare('SELECT 1 FROM posts WHERE id = ?').get(postId)) return send(res, 404, { error: '帖子不存在' })
+
+      db.prepare('INSERT INTO post_comments (post_id, account, text, created_at) VALUES (?, ?, ?, ?)').run(
+        postId,
+        account,
+        text,
+        Date.now(),
+      )
+      return send(res, 201, { ok: true })
+    }
+
     if (req.method === 'POST' && path === '/api/posts/delete') {
       const body = await readJson(req)
       const postId = Number(body.postId)
@@ -1359,6 +1382,7 @@ const server = createServer(async (req, res) => {
 
       db.prepare('DELETE FROM posts WHERE id = ?').run(postId)
       db.prepare('DELETE FROM post_likes WHERE post_id = ?').run(postId)
+      db.prepare('DELETE FROM post_comments WHERE post_id = ?').run(postId)
       return send(res, 200, { ok: true })
     }
 

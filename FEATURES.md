@@ -154,7 +154,8 @@ Level and tags; total practice minutes; session count; date of the most recent s
 | --- | --- |
 | Posts | Two kinds: a voice clip (recorded in the browser, 60 seconds maximum) or a text line ("quote") of up to 200 characters |
 | Composer | Hold to record, release to stop, preview before publishing, optional one-line caption |
-| Topics | Every post carries a topic; the feed can be filtered by topic chips built from topics already in use |
+| Topics | Every post carries a topic; the feed can be filtered by topic chips built from topics already in use. Choosing *Other* reveals a free-text field, so a learner can post about anything |
+| Comments | Each post has a comment thread: readers add a one-line reply, the list refreshes in place, and the count appears beside the like button |
 | Scope | Every signed-in learner can read and like posts; a *friends only* switch narrows the feed to friends and the reader |
 | Likes | One like per learner per post, toggled by clicking again |
 | Deletion | Authors can delete their own posts; the server rejects deletion by anyone else |

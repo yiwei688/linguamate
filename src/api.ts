@@ -74,6 +74,8 @@ export type PeerSummary = {
   comments: { from_account: string; comment: string; created_at: number }[]
 }
 
+export type FeedComment = { id: number; account: string; text: string; at: number }
+
 export type FeedPost = {
   id: number
   account: string
@@ -88,6 +90,7 @@ export type FeedPost = {
   likes: number
   liked: boolean
   mine: boolean
+  comments: FeedComment[]
 }
 
 export type RoomPublic = {
@@ -302,6 +305,9 @@ export const api = {
     request<{ ok: true; liked: boolean; likes: number }>('/posts/like', { postId, account }),
 
   deletePost: (postId: number, account: string) => request<{ ok: true }>('/posts/delete', { postId, account }),
+
+  commentPost: (input: { postId: number; account: string; text: string }) =>
+    request<{ ok: true }>('/posts/comment', input),
 
   signalSend: (input: { roomId: string; from: string; kind: string; data: unknown }) =>
     request<{ ok: true; seq: number }>('/signal', input),

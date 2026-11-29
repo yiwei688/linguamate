@@ -24,7 +24,7 @@ Most speaking-practice tools give you a random stranger and an empty chat box. L
 - **Rooms** — create a room with a mode and a topic, share the 6-character code, or join one; the timer only starts when both people are in.
 - **Two-person voice room** — WebRTC peer-to-peer audio with separate *microphone* and *headset* toggles, voice bubbles with browser speech-to-text, an 8-second idle rescue with talking points, level-based timing targets, topic switching, and browser TTS.
 - **Friends, peer review and messages** — add friends by search or at the end of a session; leave four-star structured feedback plus a one-line comment; exchange offline messages with unread badges.
-- **Community feed** — share a voice clip (up to 60 seconds) or a written line, filter by topic or by friends only, and like or delete your own posts.
+- **Community feed** — share a voice clip (up to 60 seconds) or a written line, filter by topic or by friends only, comment on posts, and like or delete your own.
 - **Personal dashboard** — level, tags, total minutes, session count, the last 20 sessions grouped by year, a topic radar and achievement badges.
 - **Practice records** — written server-side for both participants when a session ends; anything under one minute is not recorded, and the transcript can be saved on exit.
 

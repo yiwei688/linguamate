@@ -38,7 +38,9 @@ export function feedView(): string {
         <label>话题</label>
         <select id="fd-topic">
           ${TOPICS.map((t) => `<option value="${esc(t)}">${esc(t)}</option>`).join('')}
+          <option value="其他">其他</option>
         </select>
+        <input class="fd-other" id="fd-other" maxlength="12" placeholder="自己写一个（可留空）" hidden />
       </div>
 
       <div id="fd-voice">
@@ -52,7 +54,7 @@ export function feedView(): string {
       </div>
 
       <div id="fd-quote" hidden>
-        <textarea class="fd-quote-input" id="fd-quote" maxlength="200" placeholder="一句英文 + 中文也行，比如：Small steps still count. 小步也算数。"></textarea>
+        <textarea class="fd-quote-input" id="fd-quote-text" maxlength="200" placeholder="一句英文 + 中文也行，比如：Small steps still count. 小步也算数。"></textarea>
       </div>
 
       <div class="composer-foot">
@@ -88,8 +90,9 @@ export function mountFeed(): void {
   const preview = $<HTMLDivElement>('#fd-preview')
   const audioEl = $<HTMLAudioElement>('#fd-audio')
   const caption = $<HTMLInputElement>('#fd-caption')
-  const quoteEl = $<HTMLTextAreaElement>('#fd-quote')
+  const quoteEl = $<HTMLTextAreaElement>('#fd-quote-text')
   const topicSel = $<HTMLSelectElement>('#fd-topic')
+  const otherInput = $<HTMLInputElement>('#fd-other')
   const postBtn = $<HTMLButtonElement>('#fd-post')
   const moreBtn = $<HTMLButtonElement>('#fd-more')
 
@@ -190,10 +193,20 @@ export function mountFeed(): void {
     recHint.textContent = '按住开始，松开结束；到 60 秒会自动停。'
   }
 
+  topicSel.onchange = () => {
+    otherInput.hidden = topicSel.value !== '其他'
+    if (!otherInput.hidden) otherInput.focus()
+  }
+
+  const chosenTopic = (): string => {
+    if (topicSel.value !== '其他') return topicSel.value
+    return otherInput.value.trim() || '其他'
+  }
+
   /* ---------- 发布 ---------- */
   postBtn.onclick = async () => {
     setErr('')
-    const targetTopic = topicSel.value
+    const targetTopic = chosenTopic()
     if (tab === 'voice') {
       if (!voiceData) {
         setErr('先按住录音')
@@ -254,8 +267,23 @@ export function mountFeed(): void {
       ${p.text ? `<p class="post-text">${esc(p.text)}</p>` : ''}
       <footer class="post-foot">
         <button class="like ${p.liked ? 'on' : ''}" data-like="${p.id}" type="button">♥ ${p.likes}</button>
+        <span class="post-cmt-count">💬 ${p.comments.length}</span>
         ${p.kind === 'voice' ? `<span class="post-dur">${p.duration} 秒语音</span>` : ''}
       </footer>
+      ${
+        p.comments.length
+          ? `<div class="post-comments">${p.comments
+              .map(
+                (c) =>
+                  `<div class="pc-row"><b>${esc(c.account)}</b><span>${esc(c.text)}</span></div>`,
+              )
+              .join('')}</div>`
+          : ''
+      }
+      <div class="pc-input">
+        <input data-comment="${p.id}" maxlength="200" placeholder="说一句…" />
+        <button class="pc-send" data-send="${p.id}" type="button">发送</button>
+      </div>
     </article>`
 
   const bindList = (): void => {
@@ -276,6 +304,21 @@ export function mountFeed(): void {
         const res = await api.deletePost(id, me.account)
         if (res.ok) void load(true)
         else setErr(res.error)
+      }
+    })
+    listEl.querySelectorAll<HTMLButtonElement>('[data-send]').forEach((btn) => {
+      btn.onclick = async () => {
+        const postId = Number(btn.dataset.send)
+        const input = listEl.querySelector<HTMLInputElement>(`[data-comment="${postId}"]`)
+        const text = input?.value.trim() ?? ''
+        if (!text) return
+        const res = await api.commentPost({ postId, account: me.account, text })
+        if (!res.ok) {
+          setErr(res.error)
+          return
+        }
+        if (input) input.value = ''
+        await load(true)
       }
     })
   }

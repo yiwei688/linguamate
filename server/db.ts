@@ -110,6 +110,14 @@ db.exec(`
   );
 
   CREATE UNIQUE INDEX IF NOT EXISTS idx_post_like ON post_likes(post_id, account);
+
+  CREATE TABLE IF NOT EXISTS post_comments (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    post_id    INTEGER NOT NULL,
+    account    TEXT    NOT NULL,
+    text       TEXT    NOT NULL,
+    created_at INTEGER NOT NULL
+  );
 `)
 
 // 轻量迁移：老库补两列（模式 / 对方标签），并把已有记录回填
