@@ -352,7 +352,12 @@ export function mountAi(): void {
     sumMeta.textContent = `话题：${start.topic} · 你说 ${mine} 句`
     fillReview('正在生成…', '正在生成…')
 
-    const res = await api.aiReview({ sessionId, topic: start.topic, transcript: transcript.join('\n') })
+    const res = await api.aiReview({
+      account: me.account,
+      sessionId,
+      topic: start.topic,
+      transcript: transcript.join('\n'),
+    })
     if (res.ok) {
       fillReview(res.data.strength, res.data.improvement)
       reviewTip.textContent = '文字记录已保存，点右上角 × 返回大厅。'

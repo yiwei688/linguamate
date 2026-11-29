@@ -62,6 +62,23 @@ function makePractices(account: string): PracticeItem[] {
 
 const practicesByUser = new Map<string, PracticeItem[]>([['demo', makePractices('demo')], ['test', makePractices('test')]])
 
+type MockReview = { source: string; topic: string; strength: string; improvement: string; at: number }
+
+const reviewsByUser = new Map<string, MockReview[]>([
+  [
+    'demo',
+    [
+      {
+        source: 'room',
+        topic: '最近一次旅行',
+        strength: '能用具体细节支撑观点，表达自然。',
+        improvement: '多用连接词把句子串起来，减少短句堆叠。',
+        at: Date.now() - 86400000,
+      },
+    ],
+  ],
+])
+
 const SOCIAL_TAGS = new Set(['破冰者', '慢热型', '倾听者', '深聊派'])
 
 function buildProfile(account: string): ApiResult<Profile> {
@@ -103,6 +120,7 @@ function buildProfile(account: string): ApiResult<Profile> {
         selfDesc: user.selfDesc ?? '',
       },
       stats: { totalMinutes, sessions: all.length },
+      lastReview: (reviewsByUser.get(user.account) ?? []).sort((a, b) => b.at - a.at)[0] ?? null,
       recent: all.slice(0, 20),
       topics,
       badges: [
@@ -203,7 +221,18 @@ export async function mockRequest<T>(path: string, body?: unknown): Promise<ApiR
     user.level = level
     user.tags = tags
     const assess = payload.assess as { comment?: unknown } | undefined
-    if (typeof assess?.comment === 'string') user.levelComment = assess.comment
+    if (typeof assess?.comment === 'string') {
+      user.levelComment = assess.comment
+      const list = reviewsByUser.get(account) ?? []
+      list.push({
+        source: 'level',
+        topic: '初始定级',
+        strength: '',
+        improvement: assess.comment,
+        at: Date.now(),
+      })
+      reviewsByUser.set(account, list)
+    }
     user.selfDesc = String(payload.selfDesc ?? '')
     user.assessed = 1
     return {

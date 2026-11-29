@@ -18,6 +18,30 @@ function mmdd(at: number): string {
   return `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
+const esc = (s: string): string =>
+  s.replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c] ?? c)
+
+const SOURCE_LABEL: Record<string, string> = { room: '真人练习', ai: 'AI 练习', level: '初始定级' }
+
+/** 最近一次评语：优点 / 改进各一行；没有就显示一句提示 */
+function reviewBlock(r: Profile['lastReview'] | null | undefined): string {
+  if (!r) {
+    return `<div class="review-card">
+      <div class="review-head"><b>评语</b></div>
+      <p class="review-empty">还没有评语。完成一次练习或重新定级后，这里会显示最近一次的建议。</p>
+    </div>`
+  }
+  const src = SOURCE_LABEL[r.source] ?? '练习'
+  return `<div class="review-card">
+    <div class="review-head">
+      <b>评语</b>
+      <span class="review-meta">${mmdd(r.at)} · ${src}${r.topic ? ` · ${esc(r.topic)}` : ''}</span>
+    </div>
+    ${r.strength ? `<div class="rv"><b>优点</b><span>${esc(r.strength)}</span></div>` : ''}
+    <div class="rv"><b>改进</b><span>${esc(r.improvement)}</span></div>
+  </div>`
+}
+
 /** 每条记录一行：日期 / 语伴 / 闲聊-进阶 / 分钟；标签另起一行，突出这次聊的是什么 */
 function practiceList(recent: PracticeItem[]): string {
   if (recent.length === 0) {
@@ -144,13 +168,9 @@ function profileHtml(data: Profile): string {
         ${user.tags.map((t) => `<span class="tag">${t}</span>`).join('')}
       </div>
 
-      ${
-        user.levelComment
-          ? `<div class="level-note"><b>定级评语</b><span>${user.levelComment.replace(/[<>&]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' })[c] ?? c)}</span></div>`
-          : ''
-      }
+      ${reviewBlock(data.lastReview)}
 
-      ${user.selfDesc ? `<p class="self-desc">${user.selfDesc}</p>` : ''}
+      ${user.selfDesc ? `<p class="self-desc">${esc(user.selfDesc)}</p>` : ''}
 
       <div class="stats">
         <div class="stat"><b>${data.stats.totalMinutes}</b><span>累计练习分钟</span></div>

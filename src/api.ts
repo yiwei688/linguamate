@@ -49,6 +49,7 @@ export type PracticeItem = {
 
 export type Profile = {
   user: { account: string; level: string; tags: string[]; levelComment?: string; selfDesc?: string }
+  lastReview?: { source: string; topic: string; strength: string; improvement: string; at: number } | null
   stats: { totalMinutes: number; sessions: number }
   recent: PracticeItem[]
   topics: { tag: string; minutes: number }[]
@@ -187,7 +188,7 @@ export const api = {
   aiChat: (input: { sessionId: string; message: string }) =>
     request<{ ok: true; reply: string }>('/ai/chat', input),
 
-  aiReview: (input: { sessionId?: string; topic: string; transcript: string }) =>
+  aiReview: (input: { account?: string; sessionId?: string; topic: string; transcript: string }) =>
     request<{ ok: true; strength: string; improvement: string }>('/ai/review', input),
 
   signalSend: (input: { roomId: string; from: string; kind: string; data: unknown }) =>

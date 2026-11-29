@@ -1040,7 +1040,11 @@ export function mountRoom(roomId: string): void {
     }
 
     sumComment.textContent = '正在生成评语…'
-    const res = await api.aiReview({ topic: topicEl.textContent ?? '', transcript: transcriptLines.join('\n') })
+    const res = await api.aiReview({
+      account: me.account,
+      topic: topicEl.textContent ?? '',
+      transcript: transcriptLines.join('\n'),
+    })
     if (res.ok) {
       sumComment.innerHTML = `<span class="rv"><b>优点</b>${escapeHtml(res.data.strength)}</span><span class="rv"><b>改进</b>${escapeHtml(res.data.improvement)}</span>`
     } else {

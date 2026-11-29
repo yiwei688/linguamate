@@ -48,6 +48,16 @@ db.exec(`
     text         TEXT    NOT NULL,
     created_at   INTEGER NOT NULL
   );
+
+  CREATE TABLE IF NOT EXISTS reviews (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_account TEXT    NOT NULL,
+    source       TEXT    NOT NULL,
+    topic        TEXT    NOT NULL DEFAULT '',
+    strength     TEXT    NOT NULL DEFAULT '',
+    improvement  TEXT    NOT NULL DEFAULT '',
+    created_at   INTEGER NOT NULL
+  );
 `)
 
 // 轻量迁移：老库补两列（模式 / 对方标签），并把已有记录回填

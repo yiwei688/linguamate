@@ -367,6 +367,12 @@ const server = createServer(async (req, res) => {
         'UPDATE users SET level = ?, tags = ?, assessed = 1, self_desc = ?, level_comment = ? WHERE account = ?',
       ).run(level, tags.join(','), selfDesc, comment, account)
 
+      if (comment) {
+        db.prepare(
+          'INSERT INTO reviews (user_account, source, topic, strength, improvement, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+        ).run(account, 'level', '初始定级', '', comment, Date.now())
+      }
+
       return send(res, 200, {
         ok: true,
         level,
@@ -523,6 +529,14 @@ const server = createServer(async (req, res) => {
         { id: 'review20', title: '回看 20 次', unlocked: false },
       ]
 
+      const lastReview = db
+        .prepare(
+          'SELECT source, topic, strength, improvement, created_at FROM reviews WHERE user_account = ? ORDER BY created_at DESC LIMIT 1',
+        )
+        .get(account) as
+        | { source: string; topic: string; strength: string; improvement: string; created_at: number }
+        | undefined
+
       return send(res, 200, {
         ok: true,
         user: {
@@ -532,6 +546,15 @@ const server = createServer(async (req, res) => {
           levelComment: user.level_comment ?? '',
           selfDesc: user.self_desc ?? '',
         },
+        lastReview: lastReview
+          ? {
+              source: lastReview.source,
+              topic: lastReview.topic,
+              strength: lastReview.strength,
+              improvement: lastReview.improvement,
+              at: lastReview.created_at,
+            }
+          : null,
         stats: { totalMinutes, sessions },
         recent: rows.map((r) => ({
           partner: r.partner_name,
@@ -875,9 +898,15 @@ const server = createServer(async (req, res) => {
       const session = aiSessions.get(str(body.sessionId))
       const topic = session?.topic ?? str(body.topic)
       const transcript = str(body.transcript) || session?.messages.map((m) => `${m.role}: ${m.content}`).join('\n') || ''
+      const account = str(body.account) || session?.account || ''
       if (!topic) return send(res, 400, { error: '缺少话题' })
       try {
         const result = await review(transcript, topic)
+        if (account) {
+          db.prepare(
+            'INSERT INTO reviews (user_account, source, topic, strength, improvement, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+          ).run(account, session ? 'ai' : 'room', topic, result.strength, result.improvement, Date.now())
+        }
         return send(res, 200, { ok: true, ...result })
       } catch (err) {
         return send(res, 502, { error: err instanceof Error ? err.message : 'AI 暂时不可用' })
