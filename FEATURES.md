@@ -60,6 +60,7 @@ Personal dashboard  →  history, topic radar, achievements
 | Speech rate | Recognised words per minute during the two answers |
 | Completion | Whether each answer reached eight seconds |
 | Result | Weighted overall (accuracy 35 %, fluency 25 %, rate 20 %, completion 20 %); B2 at 80, B1 at 55, otherwise A2 |
+| Model pass | When a DeepSeek key is configured, the recognised text is also scored for grammar, vocabulary and coherence, which then decides the level; the rule score remains as a fallback |
 | Profile | Three single/multi-choice questions plus an optional free-text self-description set the learner's tags |
 | Fallback | When speech recognition is unavailable, accuracy is omitted and the remaining signals are re-weighted |
 
@@ -124,7 +125,18 @@ Personal dashboard  →  history, topic radar, achievements
 
 Level and tags; total practice minutes; session count; date of the most recent session; the last twenty sessions grouped by year, each showing date, partner, track and partner tags.
 
-### 3.9 Growth profile and achievements
+### 3.9 AI practice and feedback
+
+| Item | Behaviour |
+| --- | --- |
+| Trigger | Offered after fifteen seconds without a human partner, and reachable from the lobby |
+| Persona | Derived from the learner's social tag: outgoing (asks lively questions), calm (gives time), or listener (reflects before asking) |
+| Input | Hold the microphone to speak and release to send, or switch to typing |
+| Model | DeepSeek chat completions when `DEEPSEEK_API_KEY` is configured; otherwise a local rule-based fallback keeps the flow usable |
+| Review | On finishing, a blocking card separates one concrete strength from one concrete improvement, generated from the transcript; the transcript is saved |
+| Cost control | Only the last twelve turns are sent as context |
+
+### 3.10 Growth profile and achievements
 
 | Item | Behaviour |
 | --- | --- |
@@ -146,6 +158,7 @@ Level and tags; total practice minutes; session count; date of the most recent s
 | Partner list and paging | ✓ | ✓ sample partners only |
 | Invitations between real accounts | ✓ | ✗ |
 | Rooms and voice calls | ✓ | ✗ requires the API service |
+| AI practice and reviews | ✓ requires `DEEPSEEK_API_KEY` (local rule-based fallback without it) | ✗ requires the API service |
 | Session records | ✓ persisted | ✗ |
 | Dashboard, radar, achievements | ✓ computed from records | ✓ computed from sample records |
 
@@ -195,7 +208,7 @@ Transient state (rooms, invitations, presence, signalling messages) is held in m
 | Limitation | Consequence |
 | --- | --- |
 | Speech recognition runs in the browser | Chrome/Edge only, requires a network connection, and accuracy varies by microphone |
-| No large-language-model scoring | Level and fluency estimates come from duration, pauses, rate and word overlap rather than grammar or lexical range |
+| Model features need a key | Without `DEEPSEEK_API_KEY`, assessment falls back to rule scores and reviews fall back to fixed templates |
 | No relay (TURN) server | Calls work on the same machine or local network; some corporate or mobile networks will not connect |
 | Rooms held in memory | A service restart ends all open rooms |
 | No authentication token | Account identifiers travel in request parameters; acceptable for a local demonstration, not for public deployment |
@@ -204,7 +217,7 @@ Transient state (rooms, invitations, presence, signalling messages) is held in m
 
 ## 9. Roadmap
 
-1. Server-side speech recognition and large-language-model scoring to replace the current signal-based estimate.
-2. An AI fallback partner when no human partner is available, with a persona derived from the learner's social tag.
-3. Friend list, practice community feed, and structured peer feedback.
-4. Token-based authentication and a deployable server configuration.
+1. Friend list, practice community feed, and structured peer feedback.
+2. Voice input for the AI partner (speech synthesis is already used for its replies).
+3. Token-based authentication and a deployable server configuration.
+4. A turn fallback when peer-to-peer audio cannot connect.

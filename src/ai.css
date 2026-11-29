@@ -114,6 +114,63 @@
   margin: 0;
 }
 
+/* 按住说话的麦克风 */
+.mic-hold {
+  flex: 1;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+  touch-action: none;
+}
+
+.mic-hold:hover {
+  border-color: var(--accent);
+  color: #c2410c;
+}
+
+.mic-hold.rec {
+  border-color: #fca5a5;
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.ai-hint {
+  margin: 0;
+  padding: 0 16px 10px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+/* 评语：优点 / 改进 各占一行 */
+.ai-review {
+  align-self: stretch;
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid #fde68a;
+  border-radius: 12px;
+  background: #fffbea;
+}
+
+.ai-review div {
+  display: flex;
+  gap: 8px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: #78350f;
+}
+
+.ai-review b {
+  flex: 0 0 32px;
+  color: #a16207;
+}
+
 .ai-note {
   margin: 0;
   padding: 0 16px 12px;

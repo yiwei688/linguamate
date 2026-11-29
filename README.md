@@ -15,7 +15,9 @@ Most speaking-practice tools give you a random stranger and an empty chat box. L
 **Available now**
 
 - **Accounts** — sign up / sign in, passwords stored as `scrypt` hashes with a per-user salt (never plaintext).
-- **Initial level assessment** — read a short passage aloud and answer two spoken questions; reading accuracy, pausing, speech rate and completion produce a level and a starting profile.
+- **Initial level assessment** — read a short passage aloud and answer two spoken questions; reading accuracy, pausing, speech rate and completion produce a level, and a large-language-model pass adds grammar, vocabulary and coherence scores plus a one-line comment.
+- **AI practice** — when no human partner shows up, hold the microphone to talk with an AI partner whose persona follows the learner's social tag; typed input is available as a fallback.
+- **AI review** — a session ends with a card that separates one concrete strength from one concrete improvement, generated from the actual transcript.
 - **Topic preparation** — before matching, pick the topic for this session and review a preparation card (background, key words, sentence patterns, a model answer, pronunciation notes, questions and follow-ups). Same-topic partners are listed first.
 - **Two-track matching** — Comfort matches partners who share at least one tag; Stretch matches partners with no tag overlap or a higher level. Filtering runs on the server, not in the browser.
 - **Live partner list** — real accounts appear in the list for the mode they picked, pinned first with an online badge; invite one and they get a blocking accept/decline dialog.

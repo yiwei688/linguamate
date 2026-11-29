@@ -188,7 +188,7 @@ export const api = {
     request<{ ok: true; reply: string }>('/ai/chat', input),
 
   aiReview: (input: { sessionId?: string; topic: string; transcript: string }) =>
-    request<{ ok: true; comment: string }>('/ai/review', input),
+    request<{ ok: true; strength: string; improvement: string }>('/ai/review', input),
 
   signalSend: (input: { roomId: string; from: string; kind: string; data: unknown }) =>
     request<{ ok: true; seq: number }>('/signal', input),

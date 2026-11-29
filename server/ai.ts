@@ -171,18 +171,57 @@ ${input.answers.map((a, i) => `Q${i + 1}: ${a || '(nothing recognised)'}`).join(
   }
 }
 
-/** 一句话评语（练习结束后用）：有 key 走模型，没 key 用规则 */export async function review(transcript: string, topic: string): Promise<string> {
+export type Review = { strength: string; improvement: string }
+
+/** 练习结束后的评语：优点和改进分开两行；有 key 走模型，没 key 用规则 */
+export async function review(transcript: string, topic: string): Promise<Review> {
   const lines = transcript.split('\n').filter(Boolean).length
+
   if (!aiEnabled()) {
-    return `这次围绕「${topic}」聊了 ${lines} 段。建议下次：多说一个具体细节、少用一个笼统形容词。`
+    return {
+      strength: `围绕「${topic}」完成了 ${lines} 段表达，敢开口就是进步。`,
+      improvement: '下次多说一个具体细节（时间、地点、感受），少用笼统形容词。',
+    }
   }
+
+  if (lines === 0) {
+    return { strength: '这次没有识别到文字。', improvement: '下次把麦克风打开，多说几句。' }
+  }
+
   const messages: ChatMessage[] = [
     {
       role: 'system',
-      content:
-        'You are an English speaking coach. Give feedback in Chinese, at most 60 characters, one concrete strength and one concrete improvement. No greeting, no lists.',
+      content: `You are an English speaking coach. Read the learner's practice transcript and answer in Chinese.
+Return STRICT JSON with exactly two keys:
+{"strength":"一点具体优点，不超过25个汉字","improvement":"一条具体可执行的改进建议，不超过25个汉字"}
+Do not repeat the other field. No greeting.`,
     },
     { role: 'user', content: `话题：${topic}\n对话记录：\n${transcript.slice(0, 3000)}` },
   ]
-  return await chat(messages)
+
+  const res = await fetch(`${BASE_URL}/chat/completions`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${API_KEY}` },
+    body: JSON.stringify({
+      model: MODEL,
+      messages,
+      temperature: 0.3,
+      max_tokens: 200,
+      response_format: { type: 'json_object' },
+    }),
+  })
+
+  if (!res.ok) {
+    const detail = await res.text().catch(() => '')
+    throw new Error(`DeepSeek 返回 ${res.status}${detail ? `：${detail.slice(0, 120)}` : ''}`)
+  }
+
+  const data = (await res.json()) as { choices?: { message?: { content?: string } }[] }
+  const raw = data.choices?.[0]?.message?.content ?? ''
+  const parsed = JSON.parse(raw) as Record<string, unknown>
+
+  return {
+    strength: String(parsed.strength ?? '').slice(0, 60) || '完成了一次完整的口语练习。',
+    improvement: String(parsed.improvement ?? '').slice(0, 60) || '下次试着把句子说得更长一点。',
+  }
 }

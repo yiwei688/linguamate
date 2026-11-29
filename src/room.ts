@@ -10,6 +10,25 @@ const $ = <T extends HTMLElement>(sel: string): T => document.querySelector<T>(s
 const fmt = (sec: number): string =>
   `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`
 
+/** 进房前预习卡用的简单朗读（不等语音引擎预热） */
+function speakPlain(text: string): void {
+  try {
+    speechSynthesis.cancel()
+    const u = new SpeechSynthesisUtterance(text)
+    u.lang = 'en-US'
+    u.rate = 0.9
+    window.setTimeout(() => {
+      try {
+        speechSynthesis.speak(u)
+      } catch {
+        // 忽略
+      }
+    }, 20)
+  } catch {
+    // 忽略
+  }
+}
+
 const LINK_TEXT: Record<string, string> = {
   new: '准备中',
   connecting: '正在连接…',
@@ -156,7 +175,6 @@ export function mountJoin(): void {
     location.hash = '#/login'
     return
   }
-
   const input = $<HTMLInputElement>('#join-code')
   const err = $<HTMLParagraphElement>('#join-err')
 
@@ -173,7 +191,69 @@ export function mountJoin(): void {
       err.hidden = false
       return
     }
-    location.hash = '#/room/' + code
+    // 进房前先看这个房间的话题预习卡（可以跳过）
+    showJoinPrep(res.data.room.topic || '最近一件让你开心的小事', () => {
+      location.hash = '#/room/' + code
+    })
+  }
+
+  /** 进房前的预习卡：用房间已定的话题，可跳过 */
+  const showJoinPrep = (topic: string, onContinue: () => void): void => {
+    const card = cardOf(topic)
+    const mask = document.createElement('div')
+    mask.className = 'mask'
+    mask.innerHTML = `<div class="modal prep-modal">
+      <h3>进房前先看一眼：${topic}</h3>
+      ${
+        card
+          ? `<div class="prep-scroll">
+              <div class="prep-line"><h5>背景</h5><p>${card.background}</p></div>
+              <div class="prep-line"><h5>6 个词</h5><div class="words">${card.words
+                .map((w) => `<button class="word" type="button" data-say="${w}">${w}</button>`)
+                .join('')}</div></div>
+              <div class="prep-line"><h5>3 个句型</h5>${card.phrases
+                .map(
+                  (p) =>
+                    `<div class="phrase" data-say="${p}"><span class="en">${p}</span><button class="say" type="button">🔊</button></div>`,
+                )
+                .join('')}</div>
+              <div class="prep-line"><h5>可以问对方</h5>${card.questions
+                .map(
+                  (q) =>
+                    `<div class="phrase" data-say="${q}"><span class="en">${q}</span><button class="say" type="button">🔊</button></div>`,
+                )
+                .join('')}</div>
+            </div>
+            <p class="prep-tip">点 🔊 听读音；再点同一个可以停止朗读。</p>`
+          : '<p class="muted">这个话题还没有预习内容</p>'
+      }
+      <div class="prep-actions">
+        <button class="btn ghost sm" id="jp-skip" type="button">跳过，直接进房</button>
+        <button class="btn sm" id="jp-go" type="button">继续进房</button>
+      </div>
+    </div>`
+    document.body.appendChild(mask)
+
+    let speakingEl: HTMLElement | null = null
+    mask.querySelectorAll<HTMLElement>('[data-say]').forEach((el) => {
+      el.onclick = (e) => {
+        e.stopPropagation()
+        if (speakingEl === el && speechSynthesis.speaking) {
+          speechSynthesis.cancel()
+          speakingEl = null
+          return
+        }
+        speakingEl = el
+        speakPlain(el.dataset.say ?? '')
+      }
+    })
+
+    const enter = (): void => {
+      mask.remove()
+      onContinue()
+    }
+    mask.querySelector<HTMLButtonElement>('#jp-skip')!.onclick = enter
+    mask.querySelector<HTMLButtonElement>('#jp-go')!.onclick = enter
   }
 
   $<HTMLButtonElement>('#join-go').onclick = () => void go()
@@ -248,10 +328,6 @@ export function roomView(roomId: string): string {
               <button class="link" id="r-rescue-say" type="button">🔊 听一下</button>
             </div>
           </div>
-
-          <div class="cblock">
-            <button class="btn ghost sm" id="r-switch" type="button">聊不下去了，换个话题</button>
-          </div>
         </div>
       </aside>
     </div>
@@ -265,11 +341,12 @@ export function roomView(roomId: string): string {
 
     <div class="mask" id="save-mask" hidden>
       <div class="modal save-modal">
-        <p class="left-text">要保存这次对话的文字记录吗？</p>
-        <p class="sub">保存后以后可以复盘；不保存就只留时长和标签。</p>
+        <p class="left-text">本次练习小结</p>
+        <p class="summary-meta" id="sum-meta"></p>
+        <p class="ai-comment" id="sum-comment">正在生成评语…</p>
         <div class="save-actions">
-          <button class="btn ghost sm" id="save-no" type="button">不保存</button>
-          <button class="btn sm" id="save-yes" type="button">保存并离开</button>
+          <button class="btn ghost sm" id="save-no" type="button">不保存记录</button>
+          <button class="btn sm" id="save-yes" type="button">保存记录并返回</button>
         </div>
       </div>
     </div>
@@ -946,6 +1023,30 @@ export function mountRoom(roomId: string): void {
 
   /* ---------- 退出 ---------- */
   const saveMask = $<HTMLDivElement>('#save-mask')
+  const sumMeta = $<HTMLParagraphElement>('#sum-meta')
+  const sumComment = $<HTMLParagraphElement>('#sum-comment')
+
+  const openSummary = async (): Promise<void> => {
+    if (ticker) window.clearInterval(ticker)
+    window.clearInterval(idleTimer)
+    const minutes = Math.max(1, Math.round((Date.now() - started) / 60000))
+    const modeLabel = roomMode === 'stretch' ? '挑战进阶' : '轻松闲聊'
+    sumMeta.textContent = `已练 ${minutes} 分钟 · ${modeLabel} · 话题：${topicEl.textContent ?? ''}`
+    saveMask.hidden = false
+
+    if (transcriptLines.length === 0) {
+      sumComment.textContent = '这次没有识别到文字，评语略过。'
+      return
+    }
+
+    sumComment.textContent = '正在生成评语…'
+    const res = await api.aiReview({ topic: topicEl.textContent ?? '', transcript: transcriptLines.join('\n') })
+    if (res.ok) {
+      sumComment.innerHTML = `<span class="rv"><b>优点</b>${escapeHtml(res.data.strength)}</span><span class="rv"><b>改进</b>${escapeHtml(res.data.improvement)}</span>`
+    } else {
+      sumComment.textContent = `评语生成失败：${res.error}`
+    }
+  }
 
   const doLeave = (save: boolean): void => {
     if (save && transcriptLines.length > 0) {
@@ -962,9 +1063,9 @@ export function mountRoom(roomId: string): void {
   }
 
   const leaveRoom = (): void => {
-    // 有文字记录就先问一句要不要保存
-    if (transcriptLines.length > 0) {
-      saveMask.hidden = false
+    // 练习开始过就先给小结 + AI 评语，再决定存不存记录
+    if (started) {
+      void openSummary()
       return
     }
     doLeave(false)

@@ -871,7 +871,8 @@ const server = createServer(async (req, res) => {
       const transcript = str(body.transcript) || session?.messages.map((m) => `${m.role}: ${m.content}`).join('\n') || ''
       if (!topic) return send(res, 400, { error: '缺少话题' })
       try {
-        return send(res, 200, { ok: true, comment: await review(transcript, topic) })
+        const result = await review(transcript, topic)
+        return send(res, 200, { ok: true, ...result })
       } catch (err) {
         return send(res, 502, { error: err instanceof Error ? err.message : 'AI 暂时不可用' })
       }

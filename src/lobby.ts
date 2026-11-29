@@ -133,6 +133,7 @@ export function lobbyView(): string {
 
     <div class="mask" id="prep-mask" hidden>
       <div class="modal prep-modal">
+        <button class="modal-x" id="prep-close" type="button" aria-label="关闭">×</button>
         <h3 id="prep-title">这次想聊什么？</h3>
         <div id="prep-body"></div>
         <div class="prep-actions" id="prep-actions"></div>
@@ -449,6 +450,11 @@ export function mountLobby(): void {
     prepActions.innerHTML = ''
   }
 
+  $<HTMLButtonElement>('#prep-close').onclick = () => {
+    closePrep()
+    void publishMode(null)
+  }
+
   const createRoom = async (next: Mode, topic: string): Promise<void> => {
     if (!me) return
     const res = await api.roomCreate({ account: me.account, clientId: clientId(), mode: next, topic })
@@ -497,11 +503,19 @@ export function mountLobby(): void {
         <div class="prep-line"><h5>可能被追问</h5><ul class="prep-list">${card.followUps
           .map((t) => `<li>${t}</li>`)
           .join('')}</ul></div>
-      </div>`
+      </div>
+      <p class="prep-tip">点 🔊 听读音；再点同一个可以停止朗读。</p>`
 
+    let speakingEl: HTMLElement | null = null
     prepBodyEl.querySelectorAll<HTMLElement>('[data-say]').forEach((el) => {
       el.onclick = (e) => {
         e.stopPropagation()
+        if (speakingEl === el && speechSynthesis.speaking) {
+          speechSynthesis.cancel()
+          speakingEl = null
+          return
+        }
+        speakingEl = el
         speakText(el.dataset.say ?? '')
       }
     })
@@ -529,8 +543,7 @@ export function mountLobby(): void {
     }, 1000)
   }
 
-  const openPrep = (next: Mode, intent: 'match' | 'create'): void => {
-    prepIntent = intent
+  const openPrep = (next: Mode, intent: 'match' | 'create'): void => {    prepIntent = intent
     prepMode = next
     const topics = next === 'chill' ? CHILL_TOPICS : recommendTopics(MY_TAGS)
     prepTitle.textContent = next === 'chill' ? '轻松闲聊：先选一个话题' : '挑战进阶：按你的标签推荐'
