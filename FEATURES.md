@@ -131,7 +131,7 @@ Level and tags; total practice minutes; session count; date of the most recent s
 | --- | --- |
 | Trigger | Offered after fifteen seconds without a human partner, and reachable from the lobby |
 | Persona | Derived from the learner's social tag: outgoing (asks lively questions), calm (gives time), or listener (reflects before asking) |
-| Input | Hold the microphone to speak and release to send, or switch to typing |
+| Input | Hold the microphone to speak and release to send, switch to typing, or enable **hands-free conversation**: the microphone listens continuously, a turn ends after about 1.2 seconds of silence, and listening resumes automatically once the AI has finished speaking |
 | Model | DeepSeek chat completions when `DEEPSEEK_API_KEY` is configured; otherwise a local rule-based fallback keeps the flow usable |
 | Review | On finishing, a blocking card separates one concrete strength from one concrete improvement, generated from the transcript; the transcript is saved |
 | Cost control | Only the last twelve turns are sent as context |

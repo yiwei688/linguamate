@@ -134,7 +134,8 @@
   color: #c2410c;
 }
 
-.mic-hold.rec {
+.mic-hold.rec,
+.mic-hold.on {
   border-color: #fca5a5;
   background: #fee2e2;
   color: #b91c1c;

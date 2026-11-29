@@ -46,6 +46,7 @@ export function aiView(): string {
         <b>AI 练习</b>
         <span class="muted" id="ai-status">正在连接…</span>
         <label class="ai-speak"><input type="checkbox" id="ai-tts" checked /> 朗读回复</label>
+        <label class="ai-speak"><input type="checkbox" id="ai-handsfree" /> 免提对话</label>
       </div>
 
       <div class="ai-stream" id="ai-stream"></div>
@@ -53,6 +54,10 @@ export function aiView(): string {
       <div class="ai-input" id="ai-hold-row">
         <button class="mic-hold" id="ai-mic" type="button">🎤 按住说话</button>
         <button class="link" id="ai-mode" type="button">改用打字</button>
+      </div>
+
+      <div class="ai-input" id="ai-listen-row" hidden>
+        <button class="mic-hold on" id="ai-pause" type="button">🔴 正在听……点这里暂停免提</button>
       </div>
 
       <div class="ai-input" id="ai-text-row" hidden>
@@ -111,23 +116,27 @@ export function mountAi(): void {
       preferredVoice = null
     }
   }
-  const speak = (text: string): void => {
-    if (!ttsBox.checked) return
+  const speak = (text: string, onEnd?: () => void): void => {
+    if (!ttsBox.checked) {
+      onEnd?.()
+      return
+    }
     try {
       speechSynthesis.cancel()
       const u = new SpeechSynthesisUtterance(text)
       u.lang = 'en-US'
       u.rate = 0.92
       if (preferredVoice) u.voice = preferredVoice
+      if (onEnd) u.onend = () => onEnd()
       window.setTimeout(() => {
         try {
           speechSynthesis.speak(u)
         } catch {
-          // 忽略
+          onEnd?.()
         }
       }, 20)
     } catch {
-      // 忽略
+      onEnd?.()
     }
   }
   pickVoice()
@@ -190,7 +199,9 @@ export function mountAi(): void {
     }
     statusEl.textContent = `AI 语伴：${persona}`
     addRow(res.data.reply, false)
-    speak(res.data.reply)
+    speak(res.data.reply, () => {
+      if (handsFree) window.setTimeout(() => void startListening(), 400)
+    })
   }
 
   sendBtn.onclick = () => {
@@ -290,6 +301,150 @@ export function mountAi(): void {
   micBtn.addEventListener('pointerup', () => void stopHold())
   micBtn.addEventListener('pointercancel', () => void stopHold())
   micBtn.addEventListener('pointerleave', () => void stopHold())
+
+  /* ---------- 免提整段对话：说完停 1 秒自动发，AI 说完自动接着听 ---------- */
+  let handsFree = false
+  let listening = false
+  let micStream: MediaStream | null = null
+  let audioCtx: AudioContext | null = null
+  let vadTimer: number | undefined
+  let listenText = ''
+
+  const listenRow = $<HTMLDivElement>('#ai-listen-row')
+  const pauseBtn = $<HTMLButtonElement>('#ai-pause')
+  const handsFreeBox = $<HTMLInputElement>('#ai-handsfree')
+
+  const ensureMic = async (): Promise<boolean> => {
+    if (micStream) return true
+    try {
+      micStream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      return true
+    } catch {
+      showErr('打不开麦克风：检查浏览器权限')
+      return false
+    }
+  }
+
+  const stopListening = async (send: boolean): Promise<void> => {
+    if (!listening) return
+    listening = false
+    window.clearInterval(vadTimer)
+    try {
+      rec?.stop()
+    } catch {
+      // 忽略
+    }
+    rec = null
+    listenRow.hidden = true
+    if (handsFree) holdRow.hidden = true
+    else holdRow.hidden = false
+    hint.textContent = send ? '正在发送…' : '免提已暂停，勾选「免提对话」继续。'
+    await new Promise((r) => setTimeout(r, 380))
+    const text = listenText.trim()
+    listenText = ''
+    if (!send) return
+    if (!text) {
+      hint.textContent = '没听清，再说一次'
+      if (handsFree) window.setTimeout(() => void startListening(), 700)
+      return
+    }
+    await sendMessage(text)
+    if (handsFree && !ttsBox.checked) window.setTimeout(() => void startListening(), 500)
+  }
+
+  const startListening = async (): Promise<void> => {
+    if (listening || busy || !sessionId) return
+    if (!(await ensureMic())) return
+    if (!recognitionCtor) {
+      showErr('这个浏览器不支持语音识别，点「改用打字」')
+      return
+    }
+
+    listening = true
+    listenText = ''
+    holdRow.hidden = true
+    listenRow.hidden = false
+    hint.textContent = '正在听……说完停 1 秒会自动发送'
+
+    try {
+      const r = new recognitionCtor()
+      r.lang = 'en-US'
+      r.continuous = true
+      r.interimResults = true
+      r.onresult = (event: unknown) => {
+        const e = event as {
+          resultIndex: number
+          results: { length: number; [i: number]: { 0: { transcript: string }; isFinal: boolean } }
+        }
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          const result = e.results[i]
+          if (result.isFinal) listenText = `${listenText} ${result[0].transcript}`.trim()
+        }
+      }
+      r.onerror = () => {
+        showErr('语音识别出错了，可以点「改用打字」')
+      }
+      r.start()
+      rec = r
+    } catch {
+      await stopListening(false)
+      return
+    }
+
+    try {
+      audioCtx = audioCtx ?? new AudioContext()
+      const src = audioCtx.createMediaStreamSource(micStream!)
+      const an = audioCtx.createAnalyser()
+      an.fftSize = 512
+      src.connect(an)
+      const buf = new Float32Array(an.fftSize)
+      let sawSpeech = false
+      let lastLoud = Date.now()
+      vadTimer = window.setInterval(() => {
+        an.getFloatTimeDomainData(buf)
+        let sum = 0
+        for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i]
+        const rms = Math.sqrt(sum / buf.length)
+        const now = Date.now()
+        if (rms > 0.025) {
+          sawSpeech = true
+          lastLoud = now
+        }
+        if (sawSpeech && now - lastLoud > 1200) void stopListening(true)
+      }, 100)
+    } catch {
+      // 没有分析器也能用：手动点暂停
+    }
+  }
+
+  handsFreeBox.onchange = () => {
+    handsFree = handsFreeBox.checked
+    if (handsFree) {
+      void startListening()
+    } else {
+      void stopListening(false)
+    }
+  }
+
+  pauseBtn.onclick = () => {
+    handsFreeBox.checked = false
+    handsFree = false
+    void stopListening(false)
+  }
+
+  window.addEventListener('hashchange', () => {
+    handsFree = false
+    window.clearInterval(vadTimer)
+    try {
+      rec?.stop()
+    } catch {
+      // 忽略
+    }
+    micStream?.getTracks().forEach((t) => t.stop())
+    micStream = null
+    if (audioCtx) void audioCtx.close().catch(() => undefined)
+    audioCtx = null
+  })
 
   let spaceHeld = false
   window.addEventListener('keydown', (e) => {
